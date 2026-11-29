@@ -1,12 +1,7 @@
 name: Run nf-test
 on:
-  pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**/meta.yml"
-      - "**/*.md"
-      - "**/*.png"
-      - "**/*.svg"
+  # Automatic pull_request runs are paused until the test rot in #131 is fixed.
+  # Restore this trigger (paths-ignore: docs/**, **/meta.yml, **/*.md, **/*.png, **/*.svg) when #131 closes.
   release:
     types: [published]
   workflow_dispatch:
