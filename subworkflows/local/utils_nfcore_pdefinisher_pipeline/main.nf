@@ -234,7 +234,7 @@ def samplesheetToList(String samplesheet_file, String _schema_path = null) {
 }
 
 def graphInputs(List header, List columns) {
-    def keys = ['gfa', 'end_archive', 'raw_gfa', 'tiara', 'barrnap', 'ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals', 'graph_approvals']
+    def keys = ['gfa', 'end_archive', 'raw_gfa', 'tiara', 'barrnap', 'ont_paf', 'raw_ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals', 'graph_approvals']
     keys.collectEntries { key ->
         def index = header.indexOf(key)
         index >= 0 && index < columns.size() && columns[index] ? [(key): columns[index]] : [:]
@@ -343,6 +343,9 @@ def validateInputParameters(boolean allow_graph) {
                         }
                         if (graph.graph_approvals && !graph.graph_recipe) {
                             validation_errors.add("${label}: 'graph_approvals' requires 'graph_recipe' on the same row.")
+                        }
+                        if (graph.raw_ont_paf && !graph.raw_gfa) {
+                            validation_errors.add("${label}: 'raw_ont_paf' requires 'raw_gfa' on the same row.")
                         }
                         graph.each { key, value ->
                             def artifact = file(value)

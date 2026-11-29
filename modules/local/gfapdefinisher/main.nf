@@ -7,7 +7,8 @@ process GFAPDEFINISHER {
 
     input:
     tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),
-        path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(ont_reads), path(hifi_reads), path(recipe),
+        path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(raw_ont_paf, stageAs: 'raw_ont_alignment.paf'),
+        path(ont_reads), path(hifi_reads), path(recipe),
         path(hifi_patch_approvals), path(graph_approvals), path(bam_evidence), path(gap_patches, stageAs: 'hifi_gap_payloads')
     path handoff_script
     path package_script
@@ -24,7 +25,7 @@ process GFAPDEFINISHER {
     tuple val(meta), path('graph_evidence'), emit: evidence
 
     script:
-    def inputs = [raw_gfa: raw_gfa, tiara: tiara, barrnap: barrnap, ont_paf: ont_paf,
+    def inputs = [raw_gfa: raw_gfa, tiara: tiara, barrnap: barrnap, ont_paf: ont_paf, raw_ont_paf: raw_ont_paf,
                   ont_reads: ont_reads, hifi_reads: hifi_reads, recipe: recipe,
                   hifi_patch_approvals: hifi_patch_approvals, graph_approvals: graph_approvals, gap_patches: gap_patches]
         .findAll { _key, value -> value }

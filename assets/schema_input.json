@@ -50,6 +50,7 @@
             "tiara": { "type": "string", "format": "file-path", "exists": true },
             "barrnap": { "type": "string", "format": "file-path", "exists": true },
             "ont_paf": { "type": "string", "format": "file-path", "exists": true },
+            "raw_ont_paf": { "type": "string", "format": "file-path", "exists": true },
             "ont_reads": { "type": "string", "format": "file-path", "exists": true },
             "hifi_reads": { "type": "string", "format": "file-path", "exists": true },
             "graph_recipe": { "type": "string", "format": "file-path", "exists": true },

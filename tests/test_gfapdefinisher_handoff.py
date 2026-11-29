@@ -9,6 +9,23 @@ import gfapdefinisher_handoff
 from package_reviewed_assembly import package, sha256
 
 
+def test_typed_graph_evidence_is_bound_to_its_inputs(tmp_path):
+    primary = tmp_path / "graph.gfa"
+    primary.write_text("S\tunitig\tACGT\n")
+    document = tmp_path / "end_candidates.json"
+    end = {"end_id": "S:5p", "candidates": []}
+    document.write_text(json.dumps({
+        "version": 1,
+        "sources": {"primary_gfa": {"sha256": sha256(primary)}},
+        "ends": [end],
+    }))
+    sources = {"primary_gfa": primary}
+    assert gfapdefinisher_handoff.load_typed_ends(document, sources) == {"S:5p": end}
+    primary.write_text("S\tunitig\tTGCA\n")
+    with pytest.raises(ValueError, match="digest does not match primary_gfa"):
+        gfapdefinisher_handoff.load_typed_ends(document, sources)
+
+
 def test_reviewed_path_round_trips_with_reverse_source_and_unknown_join(tmp_path, monkeypatch):
     reference = tmp_path / "sources.fa"
     reference.write_text(">forward\nACCGNN\n>reverse\nTTGA\n")
@@ -93,6 +110,20 @@ def test_reference_alignment_is_linked_to_its_proximal_scaffold_end(tmp_path):
     assert matches["I", "3p"] == []
     assert [row["decision"] for row in gfapdefinisher_handoff.rows(outfile)] == [
         "review_required", "unplaced_graph_end",
+    ]
+
+
+def test_long_inward_alignment_can_nominate_an_end_with_a_curated_terminal_overhang(tmp_path):
+    catalog = tmp_path / "catalog.tsv"
+    catalog.write_text("end_id\tobject_id\tside\thorizon_port\tcandidate_endings\nS:5p\tS\t5p\tu+\t\n")
+    paf = tmp_path / "scaffolds.paf"
+    paf.write_text("S\t7000000\t1228\t6992000\t-\tV\t7008000\t0\t6988000\t6975000\t7004000\t60\n")
+    config = {"mapping_min_bp": 500, "mapping_identity": 0.85, "reference_end_window_bp": 1000}
+    out = tmp_path / "proposals.tsv"
+    assert gfapdefinisher_handoff.report_candidates(catalog, [], paf, config, out)["V", "3p"] == ["S:5p"]
+    [proposal] = gfapdefinisher_handoff.rows(out)
+    assert json.loads(proposal["curated_end_alignment_spans"]) == [
+        {"record": "V", "side": "3p", "strand": "-", "start": 0, "end": 6988000, "mapq": 60},
     ]
 
 
