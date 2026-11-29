@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the curated-assembly graph finishing pilot and publish its evidence and assembly."""
+"""Run graph-guided curation and publish its evidence and assembly."""
 
 import argparse
 import csv
@@ -184,7 +184,7 @@ def report_delivery(delivery, candidates, placements, config, recipe, closures, 
                     family_matches.add(hit["cluster_id"])
         records.append({
             **end,
-            "distal_cap_in_layout": "reviewed" if recipe else "unverified",
+            "distal_cap_in_layout": "reviewed" if cap else "unverified",
             "reviewed_cap_source": cap["source"] if cap else "",
             "reviewed_cap_record": cap["record"] if cap else "",
             "family_matches_near_reviewed_cap": ",".join(sorted(family_matches)),
@@ -316,6 +316,33 @@ def graph_args(command, **values):
     subprocess.run(command, check=True)
 
 
+def load_typed_ends(path, sources):
+    if not path.is_file():
+        return {}
+    document = json.loads(path.read_text())
+    if document["version"] != 1:
+        raise ValueError("Unsupported graph end candidate format")
+    for name, source in sources.items():
+        if source and document["sources"].get(name, {}).get("sha256") != sha256(source):
+            raise ValueError(f"Graph end candidate digest does not match {name}")
+    ends = {}
+    candidates = {}
+    for end in document["ends"]:
+        end_id = end["end_id"]
+        if end_id in ends:
+            raise ValueError(f"Duplicate graph end: {end_id}")
+        ends[end_id] = end
+        for candidate in end["candidates"]:
+            candidate_id = candidate["candidate_id"]
+            if candidate_id in candidates or candidate_id != f"{end_id}>{candidate['distal_port']}":
+                raise ValueError(f"Invalid or duplicate graph candidate: {candidate_id}")
+            candidates[candidate_id] = candidate
+    for candidate in candidates.values():
+        if set(candidate["competing_candidate_ids"]) - candidates.keys():
+            raise ValueError(f"Unknown competing graph candidate for {candidate['candidate_id']}")
+    return ends
+
+
 def retain_reference_records(reference, reviewed, plan, work):
     """Add untouched reference records outside the reviewed recipe to the accepted layout."""
     layout = json.loads(plan.read_text())
@@ -337,6 +364,77 @@ def retain_reference_records(reference, reviewed, plan, work):
     updated_plan = work / "reviewed_with_reference_plan.json"
     updated_plan.write_text(json.dumps(layout, indent=2) + "\n")
     return assembly, updated_plan
+
+
+def append_layout_slice(parts, obj, start, end, offset):
+    """Copy a selected interval without discarding its component or gap provenance."""
+    for part in obj["parts"]:
+        left, right = max(start, part["start"]), min(end, part["end"])
+        if left >= right:
+            continue
+        piece = {**part, "start": offset, "end": offset + right - left}
+        if "gap" not in part:
+            piece["source_start"] = part["source_start"] + left - part["start"]
+            piece["source_end"] = piece["source_start"] + right - left
+        parts.append(piece)
+        offset = piece["end"]
+    return offset
+
+
+def select_approved_ends(reference, reviewed, plan, edit_plan, chromosomes, window, work):
+    """Build the delivery from the reference and the approved terminal slices only."""
+    ref_records, review_records = dict(read_fasta(reference)), dict(read_fasta(reviewed))
+    layout = json.loads(plan.read_text())
+    ref_layout = reference_layout(ref_records, edit_plan["reference_sha256"])
+    approval_rows = edit_plan["graph_closure_approvals"]
+    by_end = {(row["record"], row["side"]): row for row in approval_rows}
+    selected_objects = {}
+    output = work / "approved_ends.fa"
+    with output.open("w") as fasta:
+        for record, sequence in ref_records.items():
+            review = review_records.get(record, "")
+            approved = {}
+            if record in chromosomes:
+                for side, tip in (("5p", slice(0, window)), ("3p", slice(-window, None))):
+                    result = by_end.get((record, side))
+                    if result and result["status"] == "accepted":
+                        approved[side] = result["splice"]
+                    elif not result and review and sequence[tip].upper() != review[tip].upper():
+                        approval_rows.append({"record": record, "side": side, "end_id": "", "port": "",
+                                              "status": "withheld", "reason": "recipe_end_not_approved"})
+            left, right = approved.get("5p"), approved.get("3p")
+            start = left["reference"][1] if left else 0
+            end = right["reference"][0] if right else len(sequence)
+            if left and right and (left["inward_anchor"][1] > end or right["inward_anchor"][0] < start
+                                   or left["reviewed"][1] > right["reviewed"][0]):
+                raise ValueError(f"Approved splices overlap or remove an inward anchor on {record}")
+
+            reference_obj = ref_layout["objects"][record]
+            review_obj = layout["objects"].get(record, {})
+            spans = [(sequence, reference_obj, start, end)]
+            if left:
+                spans.insert(0, (review, review_obj, *left["reviewed"]))
+            if right:
+                spans.append((review, review_obj, *right["reviewed"]))
+            selected = "".join(seq[a:b] for seq, _, a, b in spans)
+            parts, offset = [], 0
+            for _, obj, a, b in spans:
+                offset = append_layout_slice(parts, obj, a, b, offset)
+            if offset != len(selected):
+                raise ValueError(f"Selected graph components do not span {record}")
+            caps = {side: review_obj["caps"][side] for side in approved}
+            selected_objects[record] = {"parts": parts, "caps": caps}
+            fasta.write(f">{record}\n")
+            for a in range(0, len(selected), 60):
+                fasta.write(selected[a:a + 60] + "\n")
+    layout["objects"] = selected_objects
+    layout["sources"].update(ref_layout["sources"])
+    layout["reviewed_fasta_sha256"] = layout["fasta_sha256"]
+    layout["fasta_sha256"] = sha256(output)
+    edit_plan["delivery_sha256"] = layout["fasta_sha256"]
+    selected_plan = work / "approved_ends_plan.json"
+    selected_plan.write_text(json.dumps(layout, indent=2) + "\n")
+    return output, selected_plan
 
 
 def run_finishing(args, out):
@@ -374,11 +472,22 @@ def run_finishing(args, out):
             align(graphs["primary"], args.ont_reads, ont_paf, "map-ont", args.threads)
         finish_help = subprocess.run([args.gfapdefinisher, "finish", "--help"], check=True, text=True,
                                      stdout=subprocess.PIPE).stdout
-        native_phase = bool(re.search(r"(?<!\S)--end-evidence(?=[\s=,]|$)", finish_help))
+        options = set(re.findall(r"(?<!\S)--[a-z][a-z-]+(?=[\s=,]|$)", finish_help))
+        native_phase = "--end-evidence" in options
+        raw_gfa = args.raw_gfa if native_phase and "--raw-gfa" in options else None
+        raw_ont_paf = None
+        if raw_gfa and args.ont_reads and "--raw-ont-paf" in options:
+            raw_ont_paf = evidence / "ont_to_raw.paf"
+            align(graphs["raw"], args.ont_reads, raw_ont_paf, "map-ont", args.threads)
         graph_args([args.gfapdefinisher, "finish", "--nominate-super"], gfa=args.gfa, tiara=args.tiara,
                    barrnap=args.barrnap, ont_paf=ont_paf, ont_reads=args.ont_reads, out_dir=graph,
-                   end_evidence=phase_evidence if native_phase else None)
+                   end_evidence=phase_evidence if native_phase else None, raw_gfa=raw_gfa, raw_ont_paf=raw_ont_paf)
         scaffolds = graph / "scaffolds.fasta"
+        typed_path = graph / "end_candidates.json"
+        typed_ends = load_typed_ends(typed_path, {
+            "primary_gfa": args.gfa, "reference_fasta": scaffolds, "raw_gfa": raw_gfa, "ont_paf": ont_paf,
+            "raw_ont_paf": raw_ont_paf, "end_evidence": phase_evidence if native_phase else None,
+        })
         scaffold_paf = evidence / "scaffolds_to_curated.paf"
         align(args.curated, scaffolds, scaffold_paf, "asm20", args.threads)
         graph_proposals_path = evidence / "graph_end_proposals.tsv"
@@ -399,16 +508,20 @@ def run_finishing(args, out):
         chromosomes = set(args.chromosomes.split(","))
         base = decide(args.curated, rows(graph_proposals_path), args.bam_evidence, reviewed, args.recipe, edit_plan_path,
                       nuclear_chromosomes=chromosomes, closure_approvals=args.graph_approvals,
-                      graph_sha256=sha256(args.gfa), closure_layout=plan,
-                      family_molecules={f["cluster_id"]: {m["molecule_id"] for m in f["members"]} for f in phase_families})
-        if reviewed:
+                      graph_sha256=sha256(args.gfa), closure_layout=plan, typed_ends=typed_ends)
+        edit_plan = json.loads(edit_plan_path.read_text())
+        if args.graph_approvals:
+            base, plan = select_approved_ends(args.curated, reviewed, plan, edit_plan, chromosomes,
+                                              config["reference_end_window_bp"], Path(workspace))
+        elif reviewed:
             base, plan = retain_reference_records(args.curated, reviewed, plan, Path(workspace))
+        superseded = {p["evidence"]["card_id"] for p in edit_plan["proposals"]
+                      if p["id"].startswith("bam:patches_manifest.tsv:") and p["decision"] == "superseded"}
         assembly, plan, patches = apply_approved_patches(
             args.curated, base, plan, args.bam_evidence, args.gap_patches, args.hifi_patch_approvals,
-            Path(workspace), evidence,
+            Path(workspace), evidence, blocked=superseded,
         )
         if patches or (reviewed and base != reviewed):
-            edit_plan = json.loads(edit_plan_path.read_text())
             edit_plan["delivery_sha256"] = sha256(assembly)
             edit_plan["hifi_gap_patches"] = patches
             by_gap = {patch["gap_id"]: patch for patch in patches}
@@ -447,11 +560,12 @@ def run_finishing(args, out):
                         evidence / "curated_end_review.tsv")
         assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence)
         inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=args.recipe,
-                      tiara=args.tiara, barrnap=args.barrnap, ont_paf=ont_paf,
+                      tiara=args.tiara, barrnap=args.barrnap, ont_paf=ont_paf, raw_ont_paf=raw_ont_paf,
+                      end_candidates=typed_path if typed_path.is_file() else None,
                       ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, hifi_patch_approvals=args.hifi_patch_approvals,
                       graph_approvals=args.graph_approvals)
         (out / "inputs.json").write_text(json.dumps({
-            "mode": "reviewed_replay" if args.recipe else "discovery",
+            "mode": "approved_ends" if args.graph_approvals else ("reviewed_replay" if args.recipe else "discovery"),
             "native_phase_evidence": native_phase,
             "sha256": {key: sha256(path) for key, path in inputs.items() if path is not None},
             "end_archive_sha256": {name: sha256(args.end_archive / name) for name in ARCHIVE_FILES},

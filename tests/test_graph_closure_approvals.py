@@ -10,12 +10,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from approved_hifi_patches import apply_approved_patches, reverse_complement
 from curation_edit_plan import decide
-from gfapdefinisher_handoff import closure_outcomes, report_delivery, retain_reference_records, rows
+from gfapdefinisher_handoff import closure_outcomes, report_delivery, rows, select_approved_ends
 from package_reviewed_assembly import package, read_fasta, sha256
 from test_approved_hifi_patches import fixture
 
 MT = "cggaatagtctacgacgagatccccgggatt"
-FAMILIES = {"C1": {"fam1"}, "C2": {"r2"}}
 
 
 def text_sha(text):
@@ -44,12 +43,12 @@ def scenario(tmp_path):
     walker = tmp_path / "x_walker_manifest.tsv"
     walker.write_text("card_id\tchrom\tterminus\toutcome\nw1\tI\t5p\tEXTEND\n")
     row = {
-        "end_id": "S:5p", "category": "shared", "horizon_port": "cap+", "family_unitig_matches": "",
+        "end_id": "S:5p", "category": "shared", "horizon_port": "cap-", "family_unitig_matches": "",
         "curated_end_candidates": "I:5p:+:0:0:60",
-        "candidate_endings": "cap+[reads:3,family:C1];alt-[family:C2]",
+        "candidate_endings": "cap-[reads:3,family:C1];alt-[reads:1,family:C2]",
         "candidate_families": "C1;C2", "candidate_molecules": "r1,fam1,r2;r2",
     }
-    closure = {"end_id": "S:5p", "record": "I", "side": "5p", "strand": "+", "port": "cap+", "molecule_ids": ["r1"],
+    closure = {"end_id": "S:5p", "record": "I", "side": "5p", "strand": "+", "port": "cap-", "molecule_ids": ["r1"],
                "inward_anchor": {"bp": 40, "sha256": text_sha(ref_I[:40])}}
     approvals = tmp_path / "closures.json"
 
@@ -65,11 +64,29 @@ def scenario(tmp_path):
                 bam=[blueprint, walker, *manifests], approvals=approvals, graph=graph, write=write)
 
 
-def run_decide(tmp_path, s, row=None):
+def typed_end(row):
+    candidates = []
+    for ending, molecules in zip(row["candidate_endings"].split(";"), ("r1,r2", "r2"), strict=True):
+        port, _, tags = ending.partition("[")
+        tags = tags.removesuffix("]").split(",")
+        candidates.append({
+            "candidate_id": f"{row['end_id']}>{port}", "distal_port": port, "legacy_evidence": tags,
+            "status": "preferred" if not candidates else "alternative",
+            "spanning": {
+                "junction_molecules": [{"molecule_id": m, "flanks": [{"layer": "primary"}]}
+                                       for m in molecules.split(",") if any(t.startswith("reads:") for t in tags)],
+            },
+        })
+    for candidate in candidates:
+        candidate["competing_candidate_ids"] = [c["candidate_id"] for c in candidates if c is not candidate]
+    return {row["end_id"]: {"end_id": row["end_id"], "candidates": candidates}}
+
+
+def run_decide(tmp_path, s, row=None, typed=True):
     out = tmp_path / "edit_plan.json"
     decide(s["reference"], [row or s["row"]], s["bam"], s["reviewed"], s["recipe"], out, nuclear_chromosomes={"I"},
            closure_approvals=s["approvals"], graph_sha256=sha256(s["graph"]), closure_layout=s["plan"],
-           family_molecules=FAMILIES)
+           typed_ends=typed_end(row or s["row"]) if typed else None)
     return json.loads(out.read_text())
 
 
@@ -80,7 +97,7 @@ def test_mixed_graph_closure_and_hifi_patch_deliver_nuclear_and_mitochondrial_ou
     closure = by_id["graph:S:5p"]
     assert (closure["decision"], closure["reason"]) == ("accepted", "approved_closure_anchor_located")
     assert closure["targets"] == [{"record": "I", "side": "5p", "start": 0, "end": 0}]
-    assert [c["port"] for c in closure["evidence"]["candidate_ends"]] == ["cap+", "alt-"]
+    assert [c["port"] for c in closure["evidence"]["candidate_ends"]] == ["cap-", "alt-"]
     assert closure["approval"]["inward_anchor"]["bp"] == 40
     walker = next(p for p in plan["proposals"] if p["kind"] == "EXTEND")
     assert (walker["decision"], walker["reason"]) == ("superseded", "superseded_by_approved_graph_closure")
@@ -88,7 +105,7 @@ def test_mixed_graph_closure_and_hifi_patch_deliver_nuclear_and_mitochondrial_ou
     assert gap["decision"] == "review_required"
     assert plan["graph_closure_approvals"][0]["status"] == "accepted"
 
-    base, layout = retain_reference_records(s["reference"], s["reviewed"], s["plan"], tmp_path)
+    base, layout = select_approved_ends(s["reference"], s["reviewed"], s["plan"], plan, {"I"}, 40, tmp_path)
     fasta, final_plan, results = apply_approved_patches(
         s["reference"], base, layout, s["manifests"], s["payloads"], s["hifi_approvals"], tmp_path, tmp_path)
     assert results[0]["status"] == "applied"
@@ -103,11 +120,46 @@ def test_mixed_graph_closure_and_hifi_patch_deliver_nuclear_and_mitochondrial_ou
     assert json.loads(final_plan.read_text())["objects"]["I"]["parts"][-2]["source"] == "hifi_gap_patch"
 
 
+def test_only_the_approved_terminal_slice_is_delivered(tmp_path):
+    s = scenario(tmp_path)
+    reference = dict(read_fasta(s["reference"]))["I"]
+    # The draft replaces a short proximal tip and changes the opposite end.
+    reviewed = s["sequence"][:32] + reference[5:-4] + "CCTA"
+    s["reviewed"].write_text(f">I\n{reviewed}\n>new_unplaced\nACGT\n")
+    s["recipe"].write_text(json.dumps({"expected_sha256": sha256(s["reviewed"])}))
+    layout = json.loads(s["plan"].read_text())
+    layout["recipe_sha256"] = sha256(s["recipe"])
+    layout["fasta_sha256"] = sha256(s["reviewed"])
+    s["plan"].write_text(json.dumps(layout))
+    s["write"](inward_anchor={"start": 5, "bp": 30, "sha256": text_sha(reference[5:35])})
+    plan = run_decide(tmp_path, s)
+    base, selected = select_approved_ends(s["reference"], s["reviewed"], s["plan"], plan, {"I"}, 40, tmp_path)
+    assert dict(read_fasta(base)) == {"I": s["sequence"][:32] + reference[5:], "scaffold_MT": MT}
+    layout = json.loads(selected.read_text())
+    assert list(layout["objects"]["I"]["caps"]) == ["5p"]
+    assert layout["objects"]["I"]["parts"][1]["source_start"] == 5
+    assert plan["accepted_proposal"] is None
+    assert plan["graph_closure_approvals"][0]["splice"]["reference"] == [0, 5]
+    assert closure_outcomes(plan)["I", "3p"].startswith("withheld:recipe_end_not_approved")
+    delivery = tmp_path / "selected_delivery"
+    package(base, delivery, {"I"}, "TTAGGC", 3, s["recipe"], selected, reviewed_base=s["reviewed"])
+
+
+def test_a_legacy_read_anchor_cannot_change_the_delivered_end(tmp_path):
+    s = scenario(tmp_path)
+    plan = run_decide(tmp_path, s, typed=False)
+    base, selected = select_approved_ends(s["reference"], s["reviewed"], s["plan"], plan, {"I"}, 40, tmp_path)
+    assert dict(read_fasta(base)) == dict(read_fasta(s["reference"]))
+    assert json.loads(selected.read_text())["objects"]["I"]["caps"] == {}
+    assert plan["graph_closure_approvals"][0]["reason"] == "typed_graph_evidence_required"
+
+
 @pytest.mark.parametrize(("changes", "tags", "reason"), [
-    ({}, "cap+[family:C1];alt-[family:C2]", "family_only_match_cannot_approve_join"),
-    ({}, "cap+[partial,reads:3];alt-[family:C2]", "partial_walk_cannot_approve_join"),
+    ({}, "cap-[family:C1];alt-[reads:1,family:C2]", "no_molecule_spans_proposed_join"),
+    ({}, "cap-[partial,reads:3];alt-[reads:1,family:C2]", "partial_walk_cannot_approve_join"),
     ({"molecule_ids": ["r2"]}, None, "approved_molecules_do_not_distinguish_port"),
-    ({"molecule_ids": ["fam1"]}, None, "approved_molecules_not_alignment_supported"),
+    ({"molecule_ids": ["fam1"]}, None, "approved_molecules_do_not_span_join"),
+    ({}, "cap-[read-anchor:2,family:C1];alt-[reads:1,family:C2]", "no_molecule_spans_proposed_join"),
     ({"port": "other+"}, None, "approved_port_not_a_candidate"),
     ({"strand": "-"}, None, "end_or_orientation_not_among_reference_alignments"),
     ({"inward_anchor": {"bp": 40, "sha256": "0" * 64}}, None, "inward_anchor_differs_from_reference"),
@@ -172,15 +224,15 @@ def test_three_prime_closure_is_accepted_and_reported_in_the_end_review(tmp_path
     approvals.write_text(json.dumps({
         "version": 1, "reference_sha256": sha256(reference), "graph_sha256": sha256(graph),
         "recipe_sha256": sha256(recipe), "closures": [{
-            "end_id": "S:3p", "record": "I", "side": "3p", "strand": "+", "port": "tail-", "molecule_ids": ["r1"],
+            "end_id": "S:3p", "record": "I", "side": "3p", "strand": "+", "port": "tail+", "molecule_ids": ["r1"],
             "inward_anchor": {"bp": 40, "sha256": text_sha(anchor)}}],
     }))
-    row = {"end_id": "S:3p", "category": "bounded", "horizon_port": "tail-", "family_unitig_matches": "",
-           "curated_end_candidates": "I:3p:+:0:0:60", "candidate_endings": "tail-[reads:2];alt+[family:C2]",
+    row = {"end_id": "S:3p", "category": "bounded", "horizon_port": "tail+", "family_unitig_matches": "",
+           "curated_end_candidates": "I:3p:+:0:0:60", "candidate_endings": "tail+[reads:2];alt+[reads:1,family:C2]",
            "candidate_families": ";C2", "candidate_molecules": "r1;r2"}
     out = tmp_path / "plan.json"
     decide(reference, [row], [], reviewed, recipe, out, nuclear_chromosomes={"I"}, closure_approvals=approvals,
-           graph_sha256=sha256(graph), closure_layout=layout, family_molecules=FAMILIES)
+           graph_sha256=sha256(graph), closure_layout=layout, typed_ends=typed_end(row))
     plan = json.loads(out.read_text())
     assert next(p for p in plan["proposals"] if p["id"] == "graph:S:3p")["decision"] == "accepted"
 
@@ -191,7 +243,7 @@ def test_three_prime_closure_is_accepted_and_reported_in_the_end_review(tmp_path
     document["recipe_sha256"] = sha256(recipe)
     approvals.write_text(json.dumps(document))
     decide(reference, [row], [], reviewed, recipe, out, nuclear_chromosomes={"I"}, closure_approvals=approvals,
-           graph_sha256=sha256(graph), closure_layout=layout, family_molecules=FAMILIES)
+           graph_sha256=sha256(graph), closure_layout=layout, typed_ends=typed_end(row))
     assert json.loads(out.read_text())["graph_closure_approvals"][0]["reason"] == "inward_anchor_not_unique_in_accepted_assembly"
 
     reviewed.write_text(f">I\n{body}{extension}\n")
@@ -204,7 +256,7 @@ def test_three_prime_closure_is_accepted_and_reported_in_the_end_review(tmp_path
         "objects": {"I": {"parts": parts, "caps": {"5p": {"source": "reference", "record": "I"}, "3p": {"source": "primary", "record": "tail"}}}},
     }))
     package(reviewed, delivery, {"I"}, "TTAGGC", 3, recipe, final_plan)
-    plan = {"graph_closure_approvals": [{"end_id": "S:3p", "record": "I", "side": "3p", "port": "tail-",
+    plan = {"graph_closure_approvals": [{"end_id": "S:3p", "record": "I", "side": "3p", "port": "tail+",
                                          "status": "accepted", "reason": "approved_closure_anchor_located"}]}
     outcomes = closure_outcomes(plan)
     assert outcomes == {("I", "3p"): "accepted:approved_closure_anchor_located:S:3p"}

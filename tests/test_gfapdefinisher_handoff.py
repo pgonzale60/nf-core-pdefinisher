@@ -9,6 +9,23 @@ import gfapdefinisher_handoff
 from package_reviewed_assembly import package, sha256
 
 
+def test_typed_graph_evidence_is_bound_to_its_inputs(tmp_path):
+    primary = tmp_path / "graph.gfa"
+    primary.write_text("S\tunitig\tACGT\n")
+    document = tmp_path / "end_candidates.json"
+    end = {"end_id": "S:5p", "candidates": []}
+    document.write_text(json.dumps({
+        "version": 1,
+        "sources": {"primary_gfa": {"sha256": sha256(primary)}},
+        "ends": [end],
+    }))
+    sources = {"primary_gfa": primary}
+    assert gfapdefinisher_handoff.load_typed_ends(document, sources) == {"S:5p": end}
+    primary.write_text("S\tunitig\tTGCA\n")
+    with pytest.raises(ValueError, match="digest does not match primary_gfa"):
+        gfapdefinisher_handoff.load_typed_ends(document, sources)
+
+
 def test_reviewed_path_round_trips_with_reverse_source_and_unknown_join(tmp_path, monkeypatch):
     reference = tmp_path / "sources.fa"
     reference.write_text(">forward\nACCGNN\n>reverse\nTTGA\n")

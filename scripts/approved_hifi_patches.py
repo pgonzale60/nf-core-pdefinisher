@@ -159,7 +159,7 @@ def materialize(base_records, layout, placements, final_fasta):
                 handle.write(final_seq[start:start + 60] + "\n")
 
 
-def apply_approved_patches(reference, base, plan_path, manifests, payloads, approval_path, work, evidence):
+def apply_approved_patches(reference, base, plan_path, manifests, payloads, approval_path, work, evidence, blocked=()):
     candidates = candidate_patches(manifests, payloads)
     reference_digest = sha256(reference)
     approvals = read_approvals(approval_path, reference_digest)
@@ -181,7 +181,9 @@ def apply_approved_patches(reference, base, plan_path, manifests, payloads, appr
         candidate = candidates.get(name, {"gap_id": name})
         patch = {key: value for key, value in candidate.items() if key != "sequence"}
         digest = approvals.get(name)
-        if digest is None:
+        if name in blocked:
+            patch.update(status="superseded", reason="superseded_by_approved_graph_closure")
+        elif digest is None:
             patch.update(status="review_required", reason="awaiting_approval" if patch["patch_sha256"] else "invalid_patch_fasta")
         elif digest != patch.get("patch_sha256"):
             patch.update(status="withheld", reason="approved_sequence_not_in_resolver_output", approved_patch_sha256=digest)
