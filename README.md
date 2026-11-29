@@ -96,11 +96,17 @@ With a `graph_recipe`, set the samplesheet column `graph_approvals` to approve i
   "reference_sha256": "<curated reference SHA-256>",
   "graph_sha256": "<primary GFA SHA-256>",
   "recipe_sha256": "<recipe SHA-256>",
-  "closures": [{
-    "end_id": "S:5p", "record": "I", "side": "5p", "strand": "+", "port": "u+",
-    "molecule_ids": ["read1"],
-    "inward_anchor": { "bp": 100, "sha256": "<SHA-256 of the oriented anchor>" }
-  }]
+  "closures": [
+    {
+      "end_id": "S:5p",
+      "record": "I",
+      "side": "5p",
+      "strand": "+",
+      "port": "u+",
+      "molecule_ids": ["read1"],
+      "inward_anchor": { "bp": 100, "sha256": "<SHA-256 of the oriented anchor>" }
+    }
+  ]
 }
 ```
 
