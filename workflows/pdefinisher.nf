@@ -54,7 +54,7 @@ workflow PDEFINISHER {
     def graph_input = graph_samples
         .map { delivery_meta, assembly, gfa, inputs, bam ->
             def raw_gfa = inputs.raw_gfa ? file(inputs.raw_gfa, checkIfExists: true) : []
-            def trailing_paths = ['ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals', 'graph_approvals']
+            def trailing_paths = ['ont_paf', 'raw_ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals', 'graph_approvals']
                 .collect { key -> inputs[key] ? file(inputs[key], checkIfExists: true) : [] }
             tuple(delivery_meta.id, !!bam, delivery_meta, assembly, gfa, raw_gfa, trailing_paths)
         }

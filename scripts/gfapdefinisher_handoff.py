@@ -475,8 +475,10 @@ def run_finishing(args, out):
         options = set(re.findall(r"(?<!\S)--[a-z][a-z-]+(?=[\s=,]|$)", finish_help))
         native_phase = "--end-evidence" in options
         raw_gfa = args.raw_gfa if native_phase and "--raw-gfa" in options else None
-        raw_ont_paf = None
-        if raw_gfa and args.ont_reads and "--raw-ont-paf" in options:
+        raw_ont_paf = args.raw_ont_paf
+        if raw_ont_paf and not (raw_gfa and "--raw-ont-paf" in options):
+            raise ValueError("A precomputed raw ONT PAF requires a gfapdefinisher with --raw-ont-paf support")
+        if not raw_ont_paf and raw_gfa and args.ont_reads and "--raw-ont-paf" in options:
             raw_ont_paf = evidence / "ont_to_raw.paf"
             align(graphs["raw"], args.ont_reads, raw_ont_paf, "map-ont", args.threads)
         graph_args([args.gfapdefinisher, "finish", "--nominate-super"], gfa=args.gfa, tiara=args.tiara,
@@ -577,7 +579,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("curated", "gfa", "end-archive", "outdir"):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    for name in ("raw-gfa", "ont-reads", "ont-paf", "hifi-reads", "tiara", "barrnap", "recipe"):
+    for name in ("raw-gfa", "ont-reads", "ont-paf", "raw-ont-paf", "hifi-reads", "tiara", "barrnap", "recipe"):
         parser.add_argument(f"--{name}", type=Path)
     parser.add_argument("--chromosomes", required=True)
     parser.add_argument("--telomere", default="TTAGGC")
@@ -592,6 +594,8 @@ def main():
         parser.error(f"Output already exists: {args.outdir}")
     if args.graph_approvals and not args.recipe:
         parser.error("--graph-approvals requires --recipe")
+    if args.raw_ont_paf and not args.raw_gfa:
+        parser.error("--raw-ont-paf requires --raw-gfa")
     if args.threads < 1 or not re.fullmatch("[ACGT]+", args.telomere.upper()):
         parser.error("Supply positive threads and a DNA telomere motif")
     args.outdir.parent.mkdir(parents=True, exist_ok=True)
