@@ -283,11 +283,6 @@ BAM_ONLY_KEYS = (
     "max_elim_pct", "est_elim_bp", "est_elim_pct", "telo_unitigs_assembled", "telo_unitigs_assigned",
     "telo_unitigs_unassigned",
 )
-# BAM-route metrics describing the assembly the BAM route produced; a graph delivery supersedes that assembly.
-SUPERSEDED_BY_GRAPH_KEYS = (
-    "post_total_bp", "post_scaffolds", "post_n50", "post_chr_n50", "post_n_bp", "delta_bp", "rdna_delta_bp",
-    "non_rdna_delta_bp", "scaffolds_delta", "primary_purity_pct", "mathematically_conserved", "discrepancy_bp",
-)
 ASSESSMENT_SUFFIX = ".final_assembly_assessment.json"
 
 
@@ -335,23 +330,6 @@ def parse_assessment_record(sample, assessment):
     data.update(assessment_final_state(assessment))
     data["tier"] = classify_tier(data)
     return data
-
-
-def merge_assessment(record, assessment):
-    """A sample delivered through the graph route reports the graph delivery's final state, keeping its BAM evidence."""
-    record.update(assessment_final_state(assessment))
-    record["evidence_route"] = "bam+graph"
-    record.update(dict.fromkeys(SUPERSEDED_BY_GRAPH_KEYS))
-    if record["baseline_gaps"] is not None:
-        record["gaps_resolved"] = max(0, record["baseline_gaps"] - record["remaining_gaps"])
-        record["gap_resolution_pct"] = (
-            round(record["gaps_resolved"] / record["baseline_gaps"] * 100.0, 1)
-            if record["baseline_gaps"] > 0
-            else (100.0 if record["remaining_gaps"] == 0 else 0.0)
-        )
-    if record["pre_t2t_pct"] is not None:
-        record["t2t_gain_pct"] = round(record["post_t2t_pct"] - record["pre_t2t_pct"], 1)
-    record["tier"] = classify_tier(record)
 
 
 def _n(value, spec=""):
@@ -941,17 +919,18 @@ def main():
         if sc:
             samples_data.append(parse_sample_record(sc))
 
-    by_sample = {s["sample"]: s for s in samples_data}
+    seen = {s["sample"] for s in samples_data}
     for path in args.assessments:
         sample = sample_from_assessment_path(path)
         assessment = load_scorecard(path)
         if not assessment:
             continue
-        if sample in by_sample:
-            merge_assessment(by_sample[sample], assessment)
-        else:
-            by_sample[sample] = parse_assessment_record(sample, assessment)
-            samples_data.append(by_sample[sample])
+        # Graph samples skip BAM surgery and evaluation, so a sample has one evidence route only.
+        if sample in seen:
+            print(f"ERROR: Sample {sample} has both a BAM scorecard and a graph assessment.", file=sys.stderr)
+            sys.exit(1)
+        seen.add(sample)
+        samples_data.append(parse_assessment_record(sample, assessment))
 
     if not samples_data:
         print("ERROR: No valid sample scorecards or final assessments were loaded.", file=sys.stderr)
