@@ -69,3 +69,47 @@ def test_wrong_orientation_requires_independently_anchored_linkage(tmp_path):
     unknown = score_assembly(panel, path, hits, "graph", 1, {}, defaultdict(list))
     assert wrong[0]["result"] == "wrong_join"
     assert unknown[0]["result"] == "unresolved"
+
+
+def test_replay_splice_audit_accepts_gap_parts_without_sequence_sources(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    import df5120_end_benchmark as benchmark
+
+    assembly = tmp_path / "replay.fa"
+    assembly.write_text(f">IV\n{'A' * 5000}\n")
+    plan = tmp_path / "plan.json"
+    plan.write_text(
+        json.dumps(
+            {
+                "fasta_sha256": hashlib.sha256(assembly.read_bytes()).hexdigest(),
+                "objects": {
+                    "IV": {
+                        "parts": [
+                            {"start": 100, "end": 200, "gap": "rdna"},
+                            {"start": 1900, "end": 2200, "source": "ont", "record": "source", "strand": "+"},
+                        ]
+                    }
+                },
+            }
+        )
+    )
+    reads = tmp_path / "ont.fasta"
+    reads.write_text(f">source\n{'A' * 4000}\n")
+    patches = tmp_path / "patches.json"
+    patches.write_text('{"patches": []}')
+    output = tmp_path / "output"
+    output.mkdir()
+
+    def align(command, steps, name, paf):
+        paf.write_text("source\t4000\t0\t4000\t+\tIV\t5000\t500\t4500\t4000\t4000\t60\n")
+
+    monkeypatch.setattr(benchmark, "run", align)
+    benchmark.verify_replay(
+        {"reviewed_replay": assembly, "replay_plan": plan, "ont_subset": reads, "replay_patches": patches},
+        output,
+        ["minimap2"],
+        {},
+    )
+    assert "True\treplay_source_read_only\tunmeasured" in (output / "replay_splices.tsv").read_text()

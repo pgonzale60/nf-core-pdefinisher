@@ -271,7 +271,7 @@ def verify_replay(files, output, minimap, steps):
         (chromosome, part)
         for chromosome, record in plan["objects"].items()
         for part in record["parts"]
-        if part["source"] == "ont"
+        if part.get("source") == "ont"
     ]
     selected = {part["record"] for _, part in parts}
     query = output / "replay_reads.fasta"
