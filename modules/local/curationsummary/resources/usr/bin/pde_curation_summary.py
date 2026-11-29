@@ -80,24 +80,24 @@ def load_scorecard(filepath):
 
 def classify_tier(sample_data):
     """
-    Classify sample into an executive curation status tier:
-      - Tier 1: Gold Standard (100% T2T AND Non-rDNA Gapless, permitting 100bp rDNA sizing gap)
-      - Tier 2: Silver Standard (100% T2T with gaps OR Non-rDNA Gapless near-T2T >=85%)
-      - Tier 3: Bronze Standard (Substantially Improved)
+    Classify sample into an executive curation status tier. End-cap completeness and the
+    finished germline T2T criterion are evaluated by pde_evaluate_curation.py; this only ranks them:
+      - Tier 1: Gold (finished germline T2T)
+      - Tier 2: Silver (complete end caps, or gapless near-complete caps >=85%)
+      - Tier 3: Bronze (Substantially Improved)
       - Tier 4: Minimal / Attention Needed
     """
-    is_t2t = sample_data["is_t2t"]
     is_gapless = sample_data["is_gapless_non_rdna"]
     post_t2t_pct = sample_data["post_t2t_pct"]
     pre_t2t_pct = sample_data["pre_t2t_pct"]
     gaps_resolved = sample_data["gaps_resolved"]
 
-    if is_t2t and is_gapless:
-        return "Tier 1: Gold (T2T Gapless)"
-    elif is_t2t and not is_gapless:
-        return "Tier 2: Silver (T2T Scaffolding)"
-    elif not is_t2t and is_gapless and post_t2t_pct >= 85.0:
-        return "Tier 2: Silver (Gapless Near-T2T)"
+    if sample_data["is_finished_gold"]:
+        return "Tier 1: Gold (Finished Germline T2T)"
+    elif sample_data["end_caps_complete"]:
+        return "Tier 2: Silver (End Caps Complete)"
+    elif is_gapless and post_t2t_pct >= 85.0:
+        return "Tier 2: Silver (Gapless Near-Complete Caps)"
     elif post_t2t_pct > pre_t2t_pct or gaps_resolved > 0:
         return "Tier 3: Bronze (Substantially Improved)"
     else:
@@ -124,7 +124,8 @@ def parse_sample_record(sc):
     post_capped = t2t.get("post_capped_termini", 0)
     pre_t2t_pct = t2t.get("pre_t2t_score_pct", 0.0)
     post_t2t_pct = t2t.get("post_t2t_score_pct", 0.0)
-    is_t2t = (post_capped == total_termini) and (total_termini > 0)
+    end_caps_complete = t2t["end_caps_complete"]
+    finished_germline_t2t = t2t["finished_germline_t2t"]
     uncapped_ends = t2t.get("uncapped_ends", [])
     net_telo_bp = t2t.get("net_telomeric_bp_added", 0)
     term_breakdown = t2t.get("terminus_status_breakdown", {})
@@ -184,7 +185,8 @@ def parse_sample_record(sc):
         "pre_t2t_pct": pre_t2t_pct,
         "post_t2t_pct": post_t2t_pct,
         "t2t_gain_pct": round(post_t2t_pct - pre_t2t_pct, 1),
-        "is_t2t": is_t2t,
+        "end_caps_complete": end_caps_complete,
+        "is_finished_gold": finished_germline_t2t,
         "uncapped_ends": uncapped_ends,
         "net_telo_bp_added": net_telo_bp,
         "terminus_status_breakdown": term_breakdown,
@@ -249,7 +251,6 @@ def parse_sample_record(sc):
     data["telo_unitigs_unassigned"] = telo_u.get("unassigned_count", 0)
 
     data["tier"] = classify_tier(data)
-    data["is_finished_gold"] = (data["is_t2t"] and data["is_gapless_non_rdna"])
     return data
 
 
@@ -260,9 +261,9 @@ def compute_cohort_aggregates(samples_data):
         return {}
 
     t2t_pre = sum(1 for s in samples_data if s["pre_t2t_pct"] == 100.0)
-    t2t_post = sum(1 for s in samples_data if s["is_t2t"])
+    t2t_post = sum(1 for s in samples_data if s["end_caps_complete"])
     near_t2t_post = sum(
-        1 for s in samples_data if s["post_t2t_pct"] >= 85.0 and not s["is_t2t"]
+        1 for s in samples_data if s["post_t2t_pct"] >= 85.0 and not s["end_caps_complete"]
     )
 
     gapless_pre = sum(1 for s in samples_data if s["baseline_gaps"] == 0)
@@ -411,16 +412,16 @@ def generate_markdown_report(prefix, agg, samples_data):
     md.append("| Metric | Baseline | Curated Outcome | Cohort Impact / Gain |")
     md.append("| :--- | :--- | :--- | :--- |")
     md.append(
-        f"| **Finished Genomes (T2T + Non-rDNA Gapless)** | "
+        f"| **Finished Genomes (Germline T2T)** | "
         f"{agg.get('gold_finished_genomes', 0)} / {agg['total_genomes']} | "
         f"**{agg.get('gold_finished_genomes', 0)} / {agg['total_genomes']} ({agg.get('gold_finished_pct', 0.0)}%)** | "
-        f"Gold standard assemblies ready for NCBI/ENA release (excluding expected rDNA sizing gaps) |"
+        f"Gold standard: every end a germline cap, no nuclear gaps beyond anchored rDNA array placeholders |"
     )
     md.append(
-        f"| **Telomere-to-Telomere Genomes** | "
+        f"| **Genomes with Complete End Caps** | "
         f"{agg['t2t_genomes_pre']} / {agg['total_genomes']} | "
         f"**{agg['t2t_genomes_post']} / {agg['total_genomes']} ({agg['t2t_genomes_post_pct']}%)** | "
-        f"+{agg['t2t_genomes_post'] - agg['t2t_genomes_pre']} assemblies ({agg.get('near_t2t_genomes_post', 0)} near-T2T) |"
+        f"+{agg['t2t_genomes_post'] - agg['t2t_genomes_pre']} assemblies ({agg.get('near_t2t_genomes_post', 0)} near-complete) |"
     )
     md.append(
         f"| **Non-rDNA Gapless Genomes** | "
@@ -516,7 +517,7 @@ def generate_markdown_report(prefix, agg, samples_data):
             gapless_badge = f"Yes* ({s['rdna_gaps']} rDNA)"
         else:
             gapless_badge = f"No ({s['remaining_non_rdna_gaps']})"
-        finished_badge = "**Gold**" if s["is_finished_gold"] else ("Silver" if s["is_t2t"] or s["is_gapless_non_rdna"] else "No")
+        finished_badge = "**Gold**" if s["is_finished_gold"] else ("Silver" if s["end_caps_complete"] or s["is_gapless_non_rdna"] else "No")
         uncapped_str = ", ".join(s["uncapped_ends"]) if s["uncapped_ends"] else "None"
         conserved_str = "Yes" if s["mathematically_conserved"] else "No"
         non_rdna_delta_str = f"{s['non_rdna_delta_bp']:+,}"
@@ -532,7 +533,7 @@ def generate_markdown_report(prefix, agg, samples_data):
     md.append("*\\*Note: `Yes* (1 rDNA)` indicates that all non-rDNA sequence is completely gapless, with only an expected 100 bp INSDC/ENA rDNA array sizing placeholder remaining.*\n")
 
     # 4. Actionable Uncapped Termini Diagnostic / Triage Guide
-    uncapped_samples = [s for s in samples_data if not s["is_t2t"]]
+    uncapped_samples = [s for s in samples_data if not s["end_caps_complete"]]
     if uncapped_samples:
         md.append("## Uncapped Termini Triage Guide\n")
         md.append(
@@ -556,7 +557,7 @@ def generate_markdown_report(prefix, agg, samples_data):
         md.append("")
     else:
         md.append("## Uncapped Termini Triage Guide\n")
-        md.append("All chromosome ends across the entire cohort achieved complete telomere capping (100% T2T).\n")
+        md.append("All chromosome ends across the entire cohort carry an assigned cap.\n")
 
     # 5. Gap Resolution Ledger
     remaining_gap_samples = [s for s in samples_data if s["remaining_non_rdna_gaps"] > 0]
@@ -653,7 +654,7 @@ def generate_tsv_table(samples_data):
         "pre_t2t_pct",
         "post_t2t_pct",
         "t2t_gain_pct",
-        "is_t2t",
+        "end_caps_complete",
         "uncapped_ends",
         "net_telo_bp_added",
         "baseline_gaps",

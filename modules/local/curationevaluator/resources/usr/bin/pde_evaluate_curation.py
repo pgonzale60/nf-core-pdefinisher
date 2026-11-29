@@ -17,6 +17,11 @@ import json
 import os
 import re
 from collections import defaultdict
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+from final_assessment import assess_final_assembly, read_agp  # noqa: E402
 
 __version__ = "1.5.0"
 
@@ -435,53 +440,16 @@ def classify_unresolved_gap(g_man=None, span_reads=0, n_unitigs=0, d_5p=25.0, d_
     return classification, g_notes, takeaway
 
 
-def parse_agp_gaps(agp_path):
-    """Extracts gap records (type N or U) from AGP. Fails fast if file missing."""
-    if not os.path.exists(agp_path):
-        raise FileNotFoundError(f"Required AGP file not found: {agp_path}")
-    gaps = []
-    with open(agp_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split("\t")
-            if len(parts) >= 5 and parts[4] in ["N", "U"]:
-                gaps.append({
-                    "object": parts[0],
-                    "start": int(parts[1]),
-                    "end": int(parts[2]),
-                    "length": int(parts[5]),
-                    "type": parts[4],
-                    "linkage": parts[7] if len(parts) > 7 else ""
-                })
-    return gaps
+def boundary_coord(card):
+    """Somatic boundary coordinate recorded on an action card; 0 when absent."""
+    raw = card.get("somatic_boundary_coord", card.get("forbidden_zone_bp", 0))
+    if isinstance(raw, (int, float)):
+        return int(raw)
+    if isinstance(raw, str):
+        digits = re.sub(r"[^\d]", "", raw.split()[0] if raw else "")
+        return int(digits) if digits else 0
+    return 0
 
-
-def parse_agp_rdna_intervals(agp_path):
-    """
-    Extracts genomic intervals for rDNA cassettes from AGP.
-    Looks for component records whose component ID contains 'rdna' and 'cassette'.
-    """
-    if not os.path.exists(agp_path):
-        return []
-    intervals = []
-    with open(agp_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split("\t")
-            if len(parts) >= 6:
-                comp_id = parts[5].lower()
-                if "rdna" in comp_id and "cassette" in comp_id:
-                    intervals.append({
-                        "chrom": parts[0],
-                        "start": int(parts[1]),
-                        "end": int(parts[2]),
-                        "comp_id": parts[5]
-                    })
-    return intervals
 
 
 def render_telomere_unitig_table(f, telomere_unitig_inventory):
@@ -539,7 +507,7 @@ def main():
     karyotype_compartments = blueprint.get("karyotype_compartments", {})
 
     audit_rows = parse_tsv(args.audit)
-    parse_agp_gaps(args.agp)  # fail fast if the AGP is missing or malformed
+    agp = read_agp(args.agp)  # fail fast if the AGP is missing or malformed
     gap_rows = parse_tsv(args.gap_manifest)
     walker_rows = parse_tsv(args.walker_manifest)
     rdna_rows = parse_tsv(args.rdna_manifest)
@@ -710,23 +678,41 @@ def main():
     total_termini = len(chr_names) * 2
     pre_capped_count = sum(1 for (c, t), is_cap in baseline_capped.items() if is_cap and c in chr_names)
 
-    # Somatic diminution boundaries are confirmed chromosome ends — count them as capped.
-    # The body of the report already classifies them as "Somatic (Core) Chromosome End / Confirmed"
-    # but post_capped is not set True by the audit loop (no TELO edit is emitted for them).
+    # End states come from the final sequences: a canonical terminal tract, plus the explicit
+    # edit or somatic-boundary call. Soft clips only supply the junction side of a somatic call.
+    telo_policy = blueprint.get("policy", {}).get("telomere", {})
+    placed_tract_ends = set()
+    for row in audit_rows:
+        e_type = row.get("edit_type", "")
+        if e_type in ("TELO_5P", "TELO_3P", "TELO_RDNA_CAPPED_5P", "TELO_RDNA_CAPPED_3P"):
+            placed_tract_ends.add((row.get("chrom", ""), "5p" if e_type.endswith("5P") else "3p"))
+    end_evidence = {}
     for c in chr_names:
         for term in ["5p", "3p"]:
-            if post_capped.get((c, term)):
-                continue  # already capped
             card = telo_cards.get((c, term), {})
-            cls = card.get("classification", "")
-            d_soma = card.get("somatic_boundary_coord", card.get("forbidden_zone_bp", 0))
-            n_telo_ev = int(card.get("evidence", {}).get("n_telomeric_reads",
-                            card.get("evidence", {}).get("n_telo", 0)))
-            if cls == "SOMATIC_DIMINUTION_BOUNDARY" or (d_soma > 0 and n_telo_ev >= 0):
-                # Confirm only if the card actually says it has a somatic boundary
-                if cls == "SOMATIC_DIMINUTION_BOUNDARY":
-                    post_capped[(c, term)] = True
-                    terminus_status[(c, term)] = "CAPPED_SOMATIC_BOUNDARY"
+            tsum = term_summary_map.get((c, term), {})
+            n_telo_ev = max(
+                int(tsum.get("n_telomeric_reads") or 0),
+                int(card.get("evidence", {}).get("n_telomeric_reads", card.get("evidence", {}).get("n_telo", 0)) or 0),
+            )
+            end_evidence[(c, term)] = {
+                "germline_edit": (c, term) in placed_tract_ends,
+                "somatic_boundary": card.get("classification") == "SOMATIC_DIMINUTION_BOUNDARY",
+                "breakpoint": boundary_coord(card) > 0 or n_telo_ev > 0,
+            }
+    assessment = assess_final_assembly(
+        read_fasta(args.post_ref), agp, chr_names, telo_motif,
+        int(telo_policy.get("min_repeats", 15)), end_evidence, chr_names,
+    )
+    end_state = {(e["chrom"], e["side"]): e for e in assessment["ends"]}
+    for key, end in end_state.items():
+        post_capped[key] = end["state"] != "unresolved"
+        if end["state"] == "somatic_boundary":
+            terminus_status[key] = "CAPPED_SOMATIC_BOUNDARY"
+        elif end["state"] == "germline_cap" and terminus_status[key] in ("UNCAPPED", "UNCAPPED_RDNA"):
+            terminus_status[key] = "CAPPED_FINAL_TRACT"
+        elif end["state"] == "unresolved" and terminus_status[key].startswith("CAPPED"):
+            terminus_status[key] = "UNCAPPED"
 
     post_capped_count = sum(1 for (c, t), is_cap in post_capped.items() if is_cap and c in chr_names)
 
@@ -751,38 +737,15 @@ def main():
     total_excised_bp = sum(abs(int(r.get("delta_bp", 0))) for r in excised_gaps)
     remaining_gap_count = post_total_gaps
 
-    # Distinguish non-rDNA assembly gaps from expected tandem rDNA array sizing gaps (100 bp N placeholder)
-    agp_rdna_intervals = parse_agp_rdna_intervals(args.agp)
-    rdna_policy = blueprint.get("policy", {}).get("rdna", {})
-    rdna_gap_size = int(rdna_policy.get("rdna_gap_size_bp", 100))
-
-    rdna_chroms = {r.get("chrom") for r in rdna_rows if r.get("chrom")}
-    for r in audit_rows:
-        if "RDNA" in r.get("edit_type", "") or "rdna" in r.get("card_id", "").lower() or "rdna" in r.get("action", "").lower():
-            if r.get("chrom"):
-                rdna_chroms.add(r.get("chrom"))
-
-    rdna_gaps = []
-    non_rdna_gaps = []
-    for c, s in post_stats.items():
-        for (g_start, g_end, g_len) in s.get("gaps", []):
-            is_rdna = False
-            for r_int in agp_rdna_intervals:
-                if r_int["chrom"] == c and g_start >= r_int["start"] and g_end <= r_int["end"]:
-                    is_rdna = True
-                    break
-            if not is_rdna and c in rdna_chroms and g_len == rdna_gap_size:
-                c_len = s["length"]
-                if g_start <= 50000 or g_end >= (c_len - 50000):
-                    is_rdna = True
-            if is_rdna:
-                rdna_gaps.append((c, g_start, g_end, g_len))
-            else:
-                non_rdna_gaps.append((c, g_start, g_end, g_len))
-
-    rdna_gaps_count = len(rdna_gaps)
+    # Nuclear gaps are credited as rDNA only on explicit anchored AGP provenance; mitochondrial
+    # and unplaced records are reported outside the nuclear denominator.
+    rdna_gaps_count = assessment["supported_rdna_gaps"]
+    non_rdna_gaps = assessment["unsupported_nuclear_gaps"]
     remaining_non_rdna_gaps = len(non_rdna_gaps)
     is_gapless_non_rdna = (remaining_non_rdna_gaps == 0)
+    nuclear_gap_count = len(assessment["gaps"]["nuclear"])
+    outside_nuclear_gaps = len(assessment["gaps"]["mitochondrial"]) + len(assessment["gaps"]["unplaced"])
+    end_counts = assessment["end_counts"]
 
     # 8. Purge & De-duplication Ledger
     purged_haplo = [r for r in audit_rows if r.get("edit_type") == "PURGE_HAPLOTIG"]
@@ -875,6 +838,12 @@ def main():
             "post_capped_termini": post_capped_count,
             "pre_t2t_score_pct": round(pre_capped_count / total_termini * 100.0, 2) if total_termini else 0.0,
             "post_t2t_score_pct": round(post_capped_count / total_termini * 100.0, 2) if total_termini else 0.0,
+            "germline_cap_termini": end_counts["germline_cap"],
+            "somatic_boundary_termini": end_counts["somatic_boundary"],
+            "unresolved_termini": end_counts["unresolved"],
+            "end_caps_complete": assessment["end_caps_complete"],
+            "finished_germline_t2t": assessment["finished_germline_t2t"],
+            "terminus_basis": {f"{c}_{t}": e["basis"] for (c, t), e in end_state.items()},
             "fully_capped_chromosomes": fully_capped_chrs,
             "uncapped_ends": [item[2] for item in uncapped_ends_list],
             "net_telomeric_bp_added": sum(telo_extensions_bp.values()),
@@ -889,6 +858,13 @@ def main():
             "rdna_gaps": rdna_gaps_count,
             "remaining_non_rdna_gaps": remaining_non_rdna_gaps,
             "is_gapless_non_rdna": is_gapless_non_rdna,
+            "nuclear_gaps": nuclear_gap_count,
+            "gaps_outside_nuclear_scope": outside_nuclear_gaps,
+            "mitochondrial_records": assessment["mitochondrial_records"],
+            "unplaced_records_count": len(assessment["unplaced_records"]),
+            "unsupported_nuclear_gap_loci": [
+                {k: g[k] for k in ("object", "start", "end", "length", "basis")} for g in non_rdna_gaps
+            ],
             "gaps_excised_count": len(excised_gaps),
             "gaps_patched_count": len(patched_gaps),
             "gaps_unresolved_count": len(unresolved_gaps),
@@ -942,14 +918,14 @@ def main():
     # 11. Emit T2T Status TSV
     t2t_tsv_path = os.path.join(args.outdir, f"{args.sample}.t2t_status.tsv")
     with open(t2t_tsv_path, "w") as f:
-        f.write("sample\tchrom\tterminus\tbaseline_status\tpost_status\tstatus_category\textension_bp\n")
+        f.write("sample\tchrom\tterminus\tbaseline_status\tpost_status\tstatus_category\textension_bp\tassessed_state\tassessed_basis\n")
         for c in chr_names:
             for term in ["5p", "3p"]:
                 st = terminus_status.get((c, term), "UNCAPPED")
                 b_st = "CAPPED" if baseline_capped.get((c, term)) else "UNCAPPED"
                 p_st = "CAPPED" if post_capped.get((c, term)) else "UNCAPPED"
                 ext = telo_extensions_bp.get((c, term), 0)
-                f.write(f"{args.sample}\t{c}\t{term}\t{b_st}\t{p_st}\t{st}\t{ext}\n")
+                f.write(f"{args.sample}\t{c}\t{term}\t{b_st}\t{p_st}\t{st}\t{ext}\t{end_state[(c, term)]['state']}\t{end_state[(c, term)]['basis']}\n")
     print(f"[{args.sample}] Emitted T2T status TSV: {t2t_tsv_path}", flush=True)
 
     # =========================================================================
@@ -967,6 +943,15 @@ def main():
         f.write(f"  - Fully Capped Chromosomes: **{len(fully_capped_chrs)} / {len(chr_names)}** ({fully_str})\n")
         uncapped_str = ", ".join(item[2] for item in uncapped_ends_list) if uncapped_ends_list else "None"
         f.write(f"  - Uncapped Chromosome Ends: **{len(uncapped_ends_list)}**" + (f" ({uncapped_str})\n" if uncapped_ends_list else "\n"))
+        f.write(
+            f"  - End Assignment: **{end_counts['germline_cap']} germline** caps, "
+            f"**{end_counts['somatic_boundary']} somatic** boundaries, **{end_counts['unresolved']} unresolved**\n"
+        )
+        f.write(
+            f"* **Finished Germline T2T**: **{'Yes' if assessment['finished_germline_t2t'] else 'No'}**. "
+            "Requires every nuclear end assigned as a germline cap and no nuclear gaps other than anchored rDNA array placeholders; "
+            "complete end caps alone do not meet it.\n"
+        )
 
         u_tot = telomere_unitig_inventory.get("total_assembled", 0)
         u_as = telomere_unitig_inventory.get("assigned_count", 0)
@@ -988,17 +973,12 @@ def main():
                     f"**{u_unas} unassigned**)\n"
                 )
 
-        if rdna_gaps_count > 0:
-            f.write(
-                f"* **Gaps**: **{remaining_gap_count} remaining** ({remaining_non_rdna_gaps} non-rDNA gaps, "
-                f"{rdna_gaps_count} expected rDNA array sizing placeholder) "
-                f"(down from {pre_total_gaps} baseline gaps; {len(patched_gaps)} patched, {len(excised_gaps)} artifact excised).\n"
-            )
-        else:
-            f.write(
-                f"* **Gaps**: **{remaining_gap_count} remaining** "
-                f"(down from {pre_total_gaps} baseline gaps; {len(patched_gaps)} patched, {len(excised_gaps)} artifact excised).\n"
-            )
+        f.write(
+            f"* **Gaps**: **{remaining_gap_count} remaining** in total, down from {pre_total_gaps} baseline gaps "
+            f"({len(patched_gaps)} patched, {len(excised_gaps)} artifact excised). "
+            f"Nuclear chromosomes: {remaining_non_rdna_gaps} not credited, {rdna_gaps_count} anchored rDNA array placeholder(s); "
+            f"mitochondrial and unplaced records: {outside_nuclear_gaps}.\n"
+        )
         pre_mb = pre_total_bp / 1e6
         post_mb = post_total_bp / 1e6
         f.write(
@@ -1040,7 +1020,7 @@ def main():
         f.write("---\n\n")
 
         # Section 2: Unresolved Loci & Curator Diagnostics (Actionable Evidence)
-        total_unresolved = len(uncapped_ends_list) + len(unresolved_gaps)
+        total_unresolved = len(uncapped_ends_list) + max(len(unresolved_gaps), len(non_rdna_gaps))
         f.write("## 2. Unresolved Loci & Curator Diagnostics (Actionable Evidence)\n")
         if total_unresolved == 0:
             f.write("*All chromosome termini are capped and all baseline gaps have been resolved. Zero unresolved loci remain.*\n\n")
@@ -1058,14 +1038,7 @@ def main():
                     n_telo = int(tsum.get("n_telomeric_reads", 0))
                     c_len = post_stats.get(c, {}).get("length", pre_stats.get(c, {}).get("length", 0))
 
-                    raw_d_soma = card.get("somatic_boundary_coord", card.get("forbidden_zone_bp", 0))
-                    if isinstance(raw_d_soma, (int, float)):
-                        d_soma = int(raw_d_soma)
-                    elif isinstance(raw_d_soma, str):
-                        digits = re.sub(r"[^\d]", "", raw_d_soma.split()[0] if raw_d_soma else "")
-                        d_soma = int(digits) if digits else 0
-                    else:
-                        d_soma = 0
+                    d_soma = boundary_coord(card)
 
                     if term == "5p":
                         coord_str = f"Coordinate 0 / {d_soma:,} bp" if d_soma > 0 else "Coordinate 0 bp"
@@ -1074,7 +1047,7 @@ def main():
 
                     # Core Chromosome End Definition:
                     # Presence of empirical telomeric junction vs Stalled Assembly
-                    has_junction = (n_telo > 0) or (d_soma > 0 and card.get("classification") == "SOMATIC_DIMINUTION_BOUNDARY")
+                    has_junction = n_telo > 0
                     f.write(f"* **Chr {label} ({coord_str})**:\n")
 
                     # Calculate real Red repeat masking metrics at terminal window
@@ -1089,24 +1062,12 @@ def main():
                         tip_repeat_stretch = 0
 
                     if has_junction:
-                        # The summary no longer carries overhang columns: they read 0 at every end of
-                        # both samples, including ends with 58 telomeric reads, so they measured
-                        # something other than the outward overhang and were dropped rather than kept
-                        # as zeros. d_soma, where a somatic boundary was found, is the only coordinate
-                        # this file can offer; otherwise the junction is reported as a terminal
-                        # coordinate rather than a fabricated one.
-                        _telo_pos = d_soma
-                        pos_reported = f"{_telo_pos:,} bp" if _telo_pos > 0 else "terminal coordinate"
-                        if n_soft > 0:
-                            f.write(f"  * **Telomeric Junction**: **Confirmed**. {n_telo} of {n_soft} terminal reads carry `({telo_motif})n` soft-clips precisely at position {pos_reported}.\n")
-                        elif n_telo > 0:
-                            f.write(f"  * **Telomeric Junction**: **Confirmed**. {n_telo} terminal reads carry `({telo_motif})n` soft-clips precisely at position {pos_reported}.\n")
-                        else:
-                            f.write(f"  * **Telomeric Junction**: **Confirmed**. Somatic diminution breaksite identified at position {pos_reported}.\n")
+                        pos_reported = f"{d_soma:,} bp" if d_soma > 0 else "terminal coordinate"
+                        reads_str = f"{n_telo} of {n_soft} terminal reads" if n_soft > 0 else f"{n_telo} terminal reads"
+                        f.write(f"  * **Telomeric Junction**: **Soft-clip evidence only**. {reads_str} carry `({telo_motif})n` soft-clips at position {pos_reported}.\n")
                         f.write(f"  * **Terminal Repeat Content**: **{rep_content}**.\n")
-                        f.write("  * **Coverage State**: Stable diploid somatic baseline across the adjacent scaffold; 0 reads continue past the junction into alternative sequence.\n")
-                        f.write("  * **Classification**: **Somatic (Core) Chromosome End**.\n")
-                        f.write("  * **Curator Takeaway**: The somatic chromosome end is reached and capped. True sub-stoichiometric germline extension (GRS) is absent in this library; no further extension is supported by the data.\n\n")
+                        f.write("  * **Classification**: **Unassigned Terminal Telomeric Clips**.\n")
+                        f.write("  * **Curator Takeaway**: Telomeric soft clips alone assign neither a germline nor a somatic end. The final sequence carries no canonical terminal tract and no somatic-boundary call with breaksite evidence, so this end stays unresolved.\n\n")
                     else:
                         w = walker_by_end.get((c, term), {})
                         w_status = w.get("status", "")
@@ -1203,6 +1164,13 @@ def main():
 
             render_telomere_unitig_table(f, telomere_unitig_inventory)
 
+            if non_rdna_gaps:
+                f.write("### Remaining Nuclear Gaps (not credited as anchored rDNA)\n")
+                for g in non_rdna_gaps[:50]:
+                    f.write(f"* `{g['object']}:{g['start']:,}-{g['end']:,}` ({g['length']:,} bp): AGP provenance `{g['basis']}`\n")
+                if len(non_rdna_gaps) > 50:
+                    f.write(f"* ... and {len(non_rdna_gaps) - 50} more (see `unsupported_nuclear_gap_loci` in the scorecard)\n")
+                f.write("\n")
             if unresolved_gaps:
                 f.write("### Unresolved Gaps\n")
                 for r in unresolved_gaps:

@@ -24,7 +24,7 @@ process CURATIONSUMMARY {
     def prefix = task.ext.prefix ?: (meta.id ?: 'cohort')
     def val_arg = validations ? "--validations ${validations}" : ""
     """
-    # Tool: pde_curation_summary.py | Script-SHA: 6cfdfdbc8c977409
+    # Tool: pde_curation_summary.py | Script-SHA: c3ab031b3940381b
     pde_curation_summary.py --version
     pde_curation_summary.py \\
         --scorecards ${scorecards} \\

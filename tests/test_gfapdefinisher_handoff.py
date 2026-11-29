@@ -114,3 +114,19 @@ def test_large_end_catalog_field_survives_proposal_round_trip(tmp_path):
     [proposal] = gfapdefinisher_handoff.rows(proposals)
     assert proposal["candidate_endings"] == candidate_endings
     assert proposal["family_unitig_matches"] == "utg014999:family"
+
+
+def test_delivery_assessment_uses_package_agp_provenance(tmp_path):
+    cap_5p, cap_3p, core = "GCCTAA" * 20, "TTAGGC" * 20, "ACGT" * 50
+    fasta = tmp_path / "input.fa"
+    fasta.write_text(f">I\n{cap_5p}{core}{'N' * 100}{core}{cap_3p}\n>MT\n{'ACGT' * 10}\n")
+    delivery = tmp_path / "package"
+    package(fasta, delivery, {"I"}, "TTAGGC", 3)
+
+    result = gfapdefinisher_handoff.assess_delivery(delivery, {"I"}, "TTAGGC", 3, tmp_path)
+
+    assert result["mitochondrial_records"] == ["MT"]
+    assert result["end_caps_complete"]
+    assert [gap["basis"] for gap in result["unsupported_nuclear_gaps"]] == ["contig/no/na"]
+    assert not result["finished_germline_t2t"]
+    assert (tmp_path / "final_assembly_ends.tsv").read_text().splitlines()[1].startswith("I\t5p\t")

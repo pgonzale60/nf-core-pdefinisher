@@ -13,7 +13,14 @@ from pathlib import Path
 BIN_DIR = Path(__file__).resolve().parent.parent / "resources" / "usr" / "bin"
 sys.path.insert(0, str(BIN_DIR))
 
-from pde_generate_agp import AGPBlock, assign_chromosome_pde_segments, merge_curated_pde_segments, strip_terminal_gaps
+from pde_generate_agp import (
+    AGPBlock,
+    assign_chromosome_pde_segments,
+    expose_rdna_placeholder_gaps,
+    merge_curated_pde_segments,
+    revcomp,
+    strip_terminal_gaps,
+)
 
 
 class TestCurationAGPGenerator(unittest.TestCase):
@@ -340,6 +347,26 @@ class TestCurationAGPGenerator(unittest.TestCase):
         self.assertEqual(merged[0], (0, 1000, "putative_GRS"))
         self.assertEqual(merged[1], (1000, 2500, "putative_core"))
         self.assertEqual(merged[2], (2500, 3500, "putative_GRS"))
+
+    def test_rdna_placeholder_becomes_explicit_gap_for_either_orientation(self):
+        cassette = "ACGTTGCA" + "N" * 100 + "GGATCCAT"
+        for orientation in ("+", "-"):
+            pool = {"CARD-1_rdna_cassette": cassette, "other": "AC"}
+            oriented = revcomp(cassette) if orientation == "-" else cassette
+            blocks = [
+                AGPBlock("W", "other", 2, "+", "AC"),
+                AGPBlock("W", "CARD-1_rdna_cassette", len(cassette), orientation, oriented),
+            ]
+            out = expose_rdna_placeholder_gaps(blocks, pool)
+            self.assertEqual([b.type for b in out], ["W", "W", "N", "W"])
+            self.assertEqual(out[2].length, 100)
+            self.assertIn("rdna", out[2].component_id)
+            self.assertNotIn("CARD-1_rdna_cassette", pool)
+            rebuilt = "".join(
+                "N" * b.length if b.type == "N" else (revcomp(pool[b.component_id]) if b.orientation == "-" else pool[b.component_id])
+                for b in out[1:]
+            )
+            self.assertEqual(rebuilt, oriented)
 
     def test_scaffold_addition_retains_prior_status(self):
         """An integrated unplaced scaffold must retain its prior status from input segmentation."""
