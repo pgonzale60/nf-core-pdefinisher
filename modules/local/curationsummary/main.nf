@@ -8,7 +8,7 @@ process CURATIONSUMMARY {
         'quay.io/biocontainers/python:3.10.4' }"
 
     input:
-    tuple val(meta), path(scorecards), path(validations)
+    tuple val(meta), path(scorecards), path(assessments), path(validations)
 
     output:
     tuple val(meta), path("*.curation_summary.md"), emit: summary_md
@@ -22,12 +22,15 @@ process CURATIONSUMMARY {
     script:
     def args   = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: (meta.id ?: 'cohort')
+    def sc_arg = scorecards ? "--scorecards ${scorecards}" : ""
+    def assess_arg = assessments ? "--assessments ${assessments}" : ""
     def val_arg = validations ? "--validations ${validations}" : ""
     """
-    # Tool: pde_curation_summary.py | Script-SHA: c3ab031b3940381b
+    # Tool: pde_curation_summary.py | Script-SHA: 4005ff56ed5c2f2e
     pde_curation_summary.py --version
     pde_curation_summary.py \\
-        --scorecards ${scorecards} \\
+        ${sc_arg} \\
+        ${assess_arg} \\
         ${val_arg} \\
         --prefix "${prefix}" \\
         --outdir "." \\
