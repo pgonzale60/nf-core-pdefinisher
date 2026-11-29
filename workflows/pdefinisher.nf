@@ -54,7 +54,7 @@ workflow PDEFINISHER {
     def graph_input = graph_samples
         .map { delivery_meta, assembly, gfa, inputs, bam ->
             def raw_gfa = inputs.raw_gfa ? file(inputs.raw_gfa, checkIfExists: true) : []
-            def trailing_paths = ['ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals']
+            def trailing_paths = ['ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals', 'graph_approvals']
                 .collect { key -> inputs[key] ? file(inputs[key], checkIfExists: true) : [] }
             tuple(delivery_meta.id, !!bam, delivery_meta, assembly, gfa, raw_gfa, trailing_paths)
         }
@@ -69,8 +69,9 @@ workflow PDEFINISHER {
         .map { meta, assembly, bam, bai ->
             // A curation approval changes delivery only. Reuse the upstream BAM resolver tasks on resume.
             def graph_inputs = meta.graph_inputs
-            def evidence_meta = graph_inputs?.hifi_patch_approvals
-                ? meta + [graph_inputs: graph_inputs.findAll { key, _path -> key != 'hifi_patch_approvals' }]
+            def approval_keys = ['hifi_patch_approvals', 'graph_approvals']
+            def evidence_meta = graph_inputs?.keySet()?.any { it in approval_keys }
+                ? meta + [graph_inputs: graph_inputs.findAll { key, _path -> !(key in approval_keys) }]
                 : meta
             tuple(evidence_meta, assembly, bam, bai)
         }
