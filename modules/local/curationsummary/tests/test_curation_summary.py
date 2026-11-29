@@ -10,8 +10,13 @@ import unittest
 
 BIN_DIR = Path(__file__).resolve().parent.parent / "resources" / "usr" / "bin"
 sys.path.insert(0, str(BIN_DIR))
+sys.path.insert(0, str(BIN_DIR.parents[3] / "curationevaluator" / "resources" / "usr" / "lib"))
 
+from final_assessment import assess_final_assembly
 from pde_curation_summary import (
+    merge_assessment,
+    parse_assessment_record,
+    sample_from_assessment_path,
     load_scorecard,
     parse_sample_record,
     compute_cohort_aggregates,
@@ -175,6 +180,78 @@ class TestCurationSummary(unittest.TestCase):
             self.assertIn("## Programmed DNA Elimination (PDE) Compartment Allocation", md)
             self.assertIn("| Sample | Threshold ($T_{\\text{GRS}}$) | Core Span (bp) | Core Cov | Canon GRS (bp) | Unplaced GRS (bp) | Uncertain (bp) | Min Elim (bp) | Max Elim (bp) | Est Elim (bp) | Elim Range (%) |", md)
             self.assertIn("19.5%–20.0%", md)
+
+    def test_mixed_routes_one_row_per_sample_without_invented_bam_metrics(self):
+        motif = "TTAGGC"
+        telo = motif * 4
+        germline = {"germline_edit": True}
+        # Nuclear chromosome I: both ends capped, one anchored rDNA gap; mitochondrial and unplaced
+        # records carry gaps that must stay outside the nuclear denominator.
+        sequences = {
+            "I": "GCCTAA" * 4 + "ACGT" * 20 + "N" * 100 + "ACGT" * 20 + telo,
+            "MT": "ACGT" * 10 + "N" * 50 + "ACGT" * 10,
+            "unplaced_1": "ACGT" * 10 + "N" * 20 + "ACGT" * 10,
+        }
+        gap = {"type": "N", "length": 100, "gap_type": "repeat", "linkage": "yes", "evidence": "unspecified"}
+        agp = {"I": [
+            {"start": 1, "end": 104, "type": "W"},
+            {"start": 105, "end": 204, **gap},
+            {"start": 205, "end": 308, "type": "W"},
+        ]}
+        with tempfile.TemporaryDirectory() as tmp:
+            graph_assessment = assess_final_assembly(
+                sequences, agp, {"I"}, motif, 3, {("I", "5p"): germline, ("I", "3p"): germline}, ["I"]
+            )
+            path = os.path.join(tmp, "graph_only.final_assembly_assessment.json")
+            with open(path, "w") as handle:
+                json.dump(graph_assessment, handle)
+            self.assertEqual(sample_from_assessment_path(path), "graph_only")
+
+            graph_only = parse_assessment_record("graph_only", load_scorecard(path))
+            bam_only = parse_sample_record(self.sample_sc_with_elim)
+            mixed_sc = json.loads(json.dumps(self.sample_sc_with_elim))
+            mixed_sc["sample"] = "mixed"
+            mixed = parse_sample_record(mixed_sc)
+            before_pre = mixed["pre_t2t_pct"]
+            merge_assessment(mixed, graph_assessment)
+
+        samples = [bam_only, graph_only, mixed]
+        self.assertEqual(sorted(s["sample"] for s in samples), ["graph_only", "mixed", "sample_A"])
+
+        # Final state comes from the shared assessment; MT / unplaced stay out of the nuclear counts.
+        for s in (graph_only, mixed):
+            self.assertEqual(s["total_termini"], 2)
+            self.assertEqual(s["germline_cap_termini"], 2)
+            self.assertEqual(s["somatic_boundary_termini"], 0)
+            self.assertEqual(s["unresolved_termini"], 0)
+            self.assertEqual(s["rdna_gaps"], 1)
+            self.assertEqual(s["remaining_non_rdna_gaps"], 0)
+            self.assertEqual(s["nuclear_gaps"], 1)
+            self.assertEqual(s["gaps_outside_nuclear_scope"], 2)
+            self.assertTrue(s["is_finished_gold"])
+
+        # Graph-only BAM / pre-curation metrics are unavailable, not zero.
+        for key in ("pre_t2t_pct", "baseline_gaps", "pre_total_bp", "delta_bp", "mathematically_conserved", "core_span_bp"):
+            self.assertIsNone(graph_only[key], key)
+        self.assertEqual(graph_only["evidence_route"], "graph")
+        # Mixed keeps its BAM evidence.
+        self.assertEqual(mixed["pre_t2t_pct"], before_pre)
+        self.assertEqual(mixed["evidence_route"], "bam+graph")
+
+        agg = compute_cohort_aggregates(samples)
+        self.assertEqual(agg["total_genomes"], 3)
+        self.assertEqual(agg["pre_evidence_genomes"], 2)
+        self.assertEqual(agg["audit_reconciled_genomes"], 2)
+        self.assertEqual(agg["tot_core_bp"], 160000000)
+
+        tsv = generate_tsv_table(samples).splitlines()
+        headers = tsv[0].split("\t")
+        rows = {r.split("\t")[0]: r.split("\t") for r in tsv[1:]}
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows["graph_only"][headers.index("pre_t2t_pct")], "NA")
+        self.assertEqual(rows["graph_only"][headers.index("evidence_route")], "graph")
+        md = generate_markdown_report("TEST_COHORT", agg, samples)
+        self.assertIn("`graph_only`", md)
 
 
 if __name__ == "__main__":

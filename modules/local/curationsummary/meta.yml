@@ -34,8 +34,14 @@ input:
           e.g. `[ id:'cohort' ]`
     - scorecards:
         type: file
-        description: One or more sample curation scorecard JSON files
+        description: Optional sample curation scorecard JSON files (BAM-based deliveries)
         pattern: "*.curation_scorecard.json"
+        ontologies:
+          - edam: "http://edamontology.org/format_3464" # JSON
+    - assessments:
+        type: file
+        description: Optional graph delivery final assembly assessments, one per graph-delivered sample
+        pattern: "*.final_assembly_assessment.json"
         ontologies:
           - edam: "http://edamontology.org/format_3464" # JSON
     - validations:
