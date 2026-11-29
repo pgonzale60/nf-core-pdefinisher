@@ -88,7 +88,7 @@ To collect both sources of proposals for the same sample, supply `assembly_name`
 
 ### Approve graph closures per chromosome end
 
-With a `graph_recipe`, set the samplesheet column `graph_approvals` to approve individual chromosome-end closures in `evidence/graph_end_proposals.tsv` and `evidence/curation_edit_plan.json`. Each entry names the graph `end_id`, the curated `record`, `side` and `strand` from the reference alignment, the chosen `port`, the supporting `molecule_ids`, and the oriented inward anchor (the first `bp` bases from the chromosome end inward, with their SHA-256). The file is bound to the SHA-256 of the curated reference, the primary GFA, and the recipe.
+With a `graph_recipe`, set the samplesheet column `graph_approvals` to approve individual chromosome-end closures in `evidence/graph_end_proposals.tsv` and `evidence/curation_edit_plan.json`. Each entry names the graph `end_id`, the curated `record`, `side` and `strand` from the reference alignment, the chosen `port`, the supporting `molecule_ids`, and the oriented inward anchor (the first `bp` bases (at least 30, without N) from the chromosome end inward, with their SHA-256). The file is bound to the SHA-256 of the curated reference, the primary GFA, and the recipe.
 
 ```json
 {
@@ -104,7 +104,7 @@ With a `graph_recipe`, set the samplesheet column `graph_approvals` to approve i
 }
 ```
 
-An approval is accepted only if the chosen port carries `reads:` or `read-anchor:` support and no `partial` tag, the approved molecules are reported for that port and not for a competing port, the anchor matches the reference, and the anchor occurs once in the accepted assembly with sequence beyond it. Partial walks and family-only matches cannot approve a join. Other outcomes are recorded as `withheld` with a reason, and all competing candidates stay in the proposal. An accepted closure supersedes BAM-derived edits overlapping that end. Independently approved HiFi gap patches still need their own anchors to locate the gap in the accepted assembly. The sequence of a closure comes from the reviewed recipe, so the approval checks the accepted assembly but does not add sequence.
+An approval is accepted only if the chosen port carries `reads:` or `read-anchor:` support and no `partial` tag, the approved molecules are alignment-supported reads (reported IDs that are not members of the port's families) and are not reported for a competing port, the port's unitig is the sequence placed at that end of the accepted assembly, the anchor matches the reference, and the anchor occurs once in the accepted assembly with sequence beyond it. Partial walks and family-only matches cannot approve a join. Other outcomes are recorded as `withheld` with a reason, and all competing candidates stay in the proposal. An accepted closure supersedes BAM-derived edits overlapping that end. Independently approved HiFi gap patches still need their own anchors to locate the gap in the accepted assembly. The sequence of a closure comes from the reviewed recipe, so the approval checks the accepted assembly but does not add sequence.
 
 ### Approve HiFi gap patches
 

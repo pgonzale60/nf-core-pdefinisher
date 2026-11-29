@@ -154,6 +154,12 @@ def report_candidates(catalog, placements, curated_paf, config, out):
     return by_curated_end
 
 
+def closure_outcomes(edit_plan):
+    """Summarize approved graph closures per curated chromosome end for the end review."""
+    return {(row["record"], row["side"]): f"{row['status']}:{row['reason']}:{row['end_id']}"
+            for row in edit_plan["graph_closure_approvals"]}
+
+
 def report_delivery(delivery, candidates, placements, config, recipe, closures, out):
     gaps = defaultdict(list)
     for gap in rows(delivery / "sequence_gaps.tsv"):
@@ -372,7 +378,8 @@ def run_finishing(args, out):
         chromosomes = set(args.chromosomes.split(","))
         base = decide(args.curated, rows(graph_proposals_path), args.bam_evidence, reviewed, args.recipe, edit_plan_path,
                       nuclear_chromosomes=chromosomes, closure_approvals=args.graph_approvals,
-                      graph_sha256=sha256(args.gfa))
+                      graph_sha256=sha256(args.gfa), closure_layout=plan,
+                      family_molecules={f["cluster_id"]: {m["molecule_id"] for m in f["members"]} for f in phase_families})
         if reviewed:
             base, plan = retain_reference_records(args.curated, reviewed, plan, Path(workspace))
         assembly, plan, patches = apply_approved_patches(
@@ -414,9 +421,8 @@ def run_finishing(args, out):
             edit_plan["delivery_sha256"] = sha256(delivery / "assembly.fasta")
             edit_plan["mitochondrial_fasta_sha256"] = sha256(mitochondrial)
             edit_plan_path.write_text(json.dumps(edit_plan, sort_keys=True, indent=2) + "\n")
-        closures = {(row["record"], row["side"]): f"{row['status']}:{row['reason']}:{row['end_id']}"
-                    for row in json.loads(edit_plan_path.read_text())["graph_closure_approvals"]}
-        report_delivery(delivery, candidates, placements, config, args.recipe, closures,
+        report_delivery(delivery, candidates, placements, config, args.recipe,
+                        closure_outcomes(json.loads(edit_plan_path.read_text())),
                         evidence / "curated_end_review.tsv")
         inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=args.recipe,
                       tiara=args.tiara, barrnap=args.barrnap, ont_paf=ont_paf,

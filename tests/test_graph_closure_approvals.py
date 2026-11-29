@@ -1,5 +1,6 @@
 import hashlib
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -7,13 +8,14 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from approved_hifi_patches import apply_approved_patches
+from approved_hifi_patches import apply_approved_patches, reverse_complement
 from curation_edit_plan import decide
-from gfapdefinisher_handoff import retain_reference_records
+from gfapdefinisher_handoff import closure_outcomes, report_delivery, retain_reference_records, rows
 from package_reviewed_assembly import package, read_fasta, sha256
 from test_approved_hifi_patches import fixture
 
 MT = "cggaatagtctacgacgagatccccgggatt"
+FAMILIES = {"C1": {"fam1"}, "C2": {"r2"}}
 
 
 def text_sha(text):
@@ -28,6 +30,13 @@ def scenario(tmp_path):
     document["reference_sha256"] = sha256(reference)
     hifi_approvals.write_text(json.dumps(document))
     ref_I = dict(read_fasta(reference))["I"]
+    layout = json.loads(plan.read_text())
+    first = layout["objects"]["I"]["parts"][0]
+    layout["objects"]["I"]["parts"][0:1] = [
+        {"start": 0, "end": 32, "source": "primary", "record": "cap", "strand": "+", "source_start": 0, "source_end": 32},
+        {**first, "start": 32, "source_start": 32 - first["start"] + first["source_start"]},
+    ]
+    plan.write_text(json.dumps(layout))
     graph = tmp_path / "graph.gfa"
     graph.write_text("S\tcap\tACGT\n")
     blueprint = tmp_path / "x.curation_manifest.json"
@@ -38,7 +47,7 @@ def scenario(tmp_path):
         "end_id": "S:5p", "category": "shared", "horizon_port": "cap+", "family_unitig_matches": "",
         "curated_end_candidates": "I:5p:+:0:0:60",
         "candidate_endings": "cap+[reads:3,family:C1];alt-[family:C2]",
-        "candidate_families": "C1;C2", "candidate_molecules": "r1,r2;r2",
+        "candidate_families": "C1;C2", "candidate_molecules": "r1,fam1,r2;r2",
     }
     closure = {"end_id": "S:5p", "record": "I", "side": "5p", "strand": "+", "port": "cap+", "molecule_ids": ["r1"],
                "inward_anchor": {"bp": 40, "sha256": text_sha(ref_I[:40])}}
@@ -59,7 +68,8 @@ def scenario(tmp_path):
 def run_decide(tmp_path, s, row=None):
     out = tmp_path / "edit_plan.json"
     decide(s["reference"], [row or s["row"]], s["bam"], s["reviewed"], s["recipe"], out, nuclear_chromosomes={"I"},
-           closure_approvals=s["approvals"], graph_sha256=sha256(s["graph"]))
+           closure_approvals=s["approvals"], graph_sha256=sha256(s["graph"]), closure_layout=s["plan"],
+           family_molecules=FAMILIES)
     return json.loads(out.read_text())
 
 
@@ -97,6 +107,7 @@ def test_mixed_graph_closure_and_hifi_patch_deliver_nuclear_and_mitochondrial_ou
     ({}, "cap+[family:C1];alt-[family:C2]", "family_only_match_cannot_approve_join"),
     ({}, "cap+[partial,reads:3];alt-[family:C2]", "partial_walk_cannot_approve_join"),
     ({"molecule_ids": ["r2"]}, None, "approved_molecules_do_not_distinguish_port"),
+    ({"molecule_ids": ["fam1"]}, None, "approved_molecules_not_alignment_supported"),
     ({"port": "other+"}, None, "approved_port_not_a_candidate"),
     ({"strand": "-"}, None, "end_or_orientation_not_among_reference_alignments"),
     ({"inward_anchor": {"bp": 40, "sha256": "0" * 64}}, None, "inward_anchor_differs_from_reference"),
@@ -128,3 +139,77 @@ def test_approvals_bound_to_graph_digest(tmp_path):
     s["graph"].write_text("S\tcap\tTTTT\n")
     with pytest.raises(ValueError, match="do not match"):
         run_decide(tmp_path, s)
+
+
+def test_port_must_be_the_sequence_placed_at_the_chromosome_end(tmp_path):
+    s = scenario(tmp_path)
+    layout = json.loads(s["plan"].read_text())
+    layout["objects"]["I"]["parts"][0]["record"] = "other"
+    s["plan"].write_text(json.dumps(layout))
+    plan = run_decide(tmp_path, s)
+    assert plan["graph_closure_approvals"][0]["reason"] == "approved_port_not_at_accepted_chromosome_end"
+
+
+def test_three_prime_closure_is_accepted_and_reported_in_the_end_review(tmp_path):
+    rng = random.Random(7)
+    dna = lambda n: "".join(rng.choices("ACGT", k=n))
+    body, extension = dna(100), dna(30)
+    reference = tmp_path / "reference.fa"
+    reference.write_text(f">I\n{body}\n")
+    reviewed = tmp_path / "reviewed.fa"
+    reviewed.write_text(f">I\n{body}{extension}\n")
+    recipe = tmp_path / "recipe.json"
+    recipe.write_text(json.dumps({"expected_sha256": sha256(reviewed)}))
+    graph = tmp_path / "graph.gfa"
+    graph.write_text("S\ttail\tACGT\n")
+    layout = tmp_path / "layout.json"
+    layout.write_text(json.dumps({"objects": {"I": {"parts": [
+        {"start": 0, "end": 100, "source": "reference", "record": "I", "strand": "+", "source_start": 0, "source_end": 100},
+        {"start": 100, "end": 130, "source": "primary", "record": "tail", "strand": "+", "source_start": 0, "source_end": 30},
+    ]}}}))
+    anchor = reverse_complement(body[-40:])
+    approvals = tmp_path / "approvals.json"
+    approvals.write_text(json.dumps({
+        "version": 1, "reference_sha256": sha256(reference), "graph_sha256": sha256(graph),
+        "recipe_sha256": sha256(recipe), "closures": [{
+            "end_id": "S:3p", "record": "I", "side": "3p", "strand": "+", "port": "tail-", "molecule_ids": ["r1"],
+            "inward_anchor": {"bp": 40, "sha256": text_sha(anchor)}}],
+    }))
+    row = {"end_id": "S:3p", "category": "bounded", "horizon_port": "tail-", "family_unitig_matches": "",
+           "curated_end_candidates": "I:3p:+:0:0:60", "candidate_endings": "tail-[reads:2];alt+[family:C2]",
+           "candidate_families": ";C2", "candidate_molecules": "r1;r2"}
+    out = tmp_path / "plan.json"
+    decide(reference, [row], [], reviewed, recipe, out, nuclear_chromosomes={"I"}, closure_approvals=approvals,
+           graph_sha256=sha256(graph), closure_layout=layout, family_molecules=FAMILIES)
+    plan = json.loads(out.read_text())
+    assert next(p for p in plan["proposals"] if p["id"] == "graph:S:3p")["decision"] == "accepted"
+
+    # Tampering with the accepted sequence beyond the anchor's far side leaves the anchor absent.
+    reviewed.write_text(f">I\n{body[:-5]}{extension}\n")
+    recipe.write_text(json.dumps({"expected_sha256": sha256(reviewed)}))
+    document = json.loads(approvals.read_text())
+    document["recipe_sha256"] = sha256(recipe)
+    approvals.write_text(json.dumps(document))
+    decide(reference, [row], [], reviewed, recipe, out, nuclear_chromosomes={"I"}, closure_approvals=approvals,
+           graph_sha256=sha256(graph), closure_layout=layout, family_molecules=FAMILIES)
+    assert json.loads(out.read_text())["graph_closure_approvals"][0]["reason"] == "inward_anchor_not_unique_in_accepted_assembly"
+
+    reviewed.write_text(f">I\n{body}{extension}\n")
+    recipe.write_text(json.dumps({"expected_sha256": sha256(reviewed)}))
+    delivery = tmp_path / "delivery"
+    final_plan = tmp_path / "final_plan.json"
+    parts = json.loads(layout.read_text())["objects"]["I"]["parts"]
+    final_plan.write_text(json.dumps({
+        "version": 1, "fasta_sha256": sha256(reviewed), "sources": {}, "recipe_sha256": sha256(recipe),
+        "objects": {"I": {"parts": parts, "caps": {"5p": {"source": "reference", "record": "I"}, "3p": {"source": "primary", "record": "tail"}}}},
+    }))
+    package(reviewed, delivery, {"I"}, "TTAGGC", 3, recipe, final_plan)
+    plan = {"graph_closure_approvals": [{"end_id": "S:3p", "record": "I", "side": "3p", "port": "tail-",
+                                         "status": "accepted", "reason": "approved_closure_anchor_located"}]}
+    outcomes = closure_outcomes(plan)
+    assert outcomes == {("I", "3p"): "accepted:approved_closure_anchor_located:S:3p"}
+    from collections import defaultdict
+    review = tmp_path / "review.tsv"
+    report_delivery(delivery, defaultdict(list), [], {"reference_end_window_bp": 20}, recipe, outcomes, review)
+    by_side = {r["side"]: r["graph_closure_approval"] for r in rows(review)}
+    assert by_side == {"5p": "", "3p": "accepted:approved_closure_anchor_located:S:3p"}

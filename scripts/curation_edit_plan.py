@@ -170,7 +170,13 @@ def read_closure_approvals(path, reference_digest, graph_digest, recipe_digest):
                          "reviewed recipe, or approval format")
     approvals = {}
     for entry in document["closures"]:
-        end_id = entry["end_id"]
+        end_id = entry.get("end_id")
+        anchor = entry.get("inward_anchor")
+        if (entry.get("side") not in ("5p", "3p") or entry.get("strand") not in ("+", "-")
+                or not all(entry.get(key) for key in ("record", "port"))
+                or not isinstance(anchor, dict) or not isinstance(anchor.get("bp"), int)
+                or not isinstance(anchor.get("sha256"), str)):
+            raise ValueError(f"Malformed graph closure approval: {end_id!r}")
         if not end_id or end_id in approvals:
             raise ValueError(f"Invalid or repeated graph closure approval: {end_id!r}")
         approvals[end_id] = entry
@@ -185,7 +191,14 @@ def occurrences(sequence, query):
     return positions
 
 
-def judge_closure(entry, candidate, reference_records, reviewed_records):
+def terminal_unitig(layout, record, side):
+    """Source record of the sequence placed at a chromosome end in the accepted layout."""
+    parts = layout["objects"].get(record, {}).get("parts", [])
+    end = (parts[0] if side == "5p" else parts[-1]) if parts else {}
+    return None if "gap" in end else end.get("record")
+
+
+def judge_closure(entry, candidate, reference_records, reviewed_records, layout, family_molecules):
     """Return (state, reason) for one approved end closure; only read-backed, distinguishing joins qualify."""
     evidence = candidate["evidence"]
     record, side = entry["record"], entry["side"]
@@ -199,10 +212,17 @@ def judge_closure(entry, candidate, reference_records, reviewed_records):
         return "withheld", "partial_walk_cannot_approve_join"
     if not any((m := READ_TAG.match(tag)) and int(m.group(1)) > 0 for tag in chosen["evidence_tags"]):
         return "withheld", "family_only_match_cannot_approve_join"
+    # Reported IDs mix family members with aligned reads. Only the latter show a molecule reaching the continuation.
+    members = set().union(*(family_molecules.get(family, set()) for family in chosen["family_ids"]))
+    aligned = set(chosen["reported_molecule_ids"]) - members
     molecules = set(entry.get("molecule_ids", []))
+    if not molecules or not molecules <= aligned:
+        return "withheld", "approved_molecules_not_alignment_supported"
     competitors = {m for c in evidence["candidate_ends"] if c is not chosen for m in c["reported_molecule_ids"]}
-    if not molecules or not molecules <= set(chosen["reported_molecule_ids"]) or not molecules - competitors:
+    if not molecules - competitors:
         return "withheld", "approved_molecules_do_not_distinguish_port"
+    if terminal_unitig(layout, record, side) != chosen["port"][:-1]:
+        return "withheld", "approved_port_not_at_accepted_chromosome_end"
     reference = reference_records[record].upper()
     bp = entry["inward_anchor"]["bp"]
     if not MIN_ANCHOR_BP <= bp <= len(reference):
@@ -228,7 +248,7 @@ def sha256_text(text):
     return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
-def approve_closures(approvals, candidates, reference_records, reviewed_records):
+def approve_closures(approvals, candidates, reference_records, reviewed_records, layout, family_molecules):
     """Judge each approval against its graph proposal; return per-proposal outcomes and an audit list."""
     by_end = {c["id"]: c for c in candidates if c["source"] == "graph" and c["kind"] == "graph_end_candidate"}
     outcomes, audit = {}, []
@@ -236,10 +256,8 @@ def approve_closures(approvals, candidates, reference_records, reviewed_records)
         candidate = by_end.get(f"graph:{end_id}")
         if candidate is None:
             state, reason = "withheld", "unknown_graph_end"
-        elif reviewed_records is None:
-            state, reason = "withheld", "requires_reviewed_recipe"
         else:
-            state, reason = judge_closure(entry, candidate, reference_records, reviewed_records)
+            state, reason = judge_closure(entry, candidate, reference_records, reviewed_records, layout, family_molecules)
         audit.append({"end_id": end_id, "record": entry["record"], "side": entry["side"], "port": entry["port"],
                       "status": state, "reason": reason})
         if candidate is not None:
@@ -248,7 +266,7 @@ def approve_closures(approvals, candidates, reference_records, reviewed_records)
 
 
 def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, output, nuclear_chromosomes=None,
-           closure_approvals=None, graph_sha256=None):
+           closure_approvals=None, graph_sha256=None, closure_layout=None, family_molecules=None):
     """Choose the reference or an explicit replay and record every candidate's disposition."""
     reference_records = dict(read_fasta(reference))
     lengths = {name: len(seq) for name, seq in reference_records.items()}
@@ -279,10 +297,11 @@ def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, outp
 
     outcomes, audit = {}, []
     if closure_approvals:
-        if not reviewed:
-            raise ValueError("Graph closure approvals require a reviewed recipe")
+        if not reviewed or closure_layout is None or family_molecules is None:
+            raise ValueError("Graph closure approvals require a reviewed recipe, its layout, and family molecules")
         approvals = read_closure_approvals(closure_approvals, reference_digest, graph_sha256, sha256(reviewed_recipe))
-        outcomes, audit = approve_closures(approvals, candidates, reference_records, reviewed_records)
+        outcomes, audit = approve_closures(approvals, candidates, reference_records, reviewed_records,
+                                           json.loads(closure_layout.read_text()), family_molecules)
     closed = [t for c in candidates if c["id"] in outcomes and outcomes[c["id"]][0] == "accepted"
               for t in c["targets"] if (t["record"], t.get("side")) == closure_end(outcomes[c["id"]][2])]
     decisions = []
