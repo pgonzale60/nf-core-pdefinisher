@@ -6,17 +6,17 @@ This benchmark asks what a graph or a targeted read bridge adds to the Hifiasm p
 
 Use the DF5120 files from a single archived Hifiasm build and a compatible pdefinisher run. Keep original molecule names. Store the input JSON alongside the run outputs.
 
-| Input JSON key | Value |
-| --- | --- |
-| `files.reference` | Curated reference FASTA with records I, II, III, IV, V and X |
-| `files.hifiasm` | Matching Hifiasm primary-contig FASTA |
-| `files.primary` and `files.raw` | Primary and raw unitig GFAs from that Hifiasm build |
-| `files.ont_subset` | FASTA or bgzipped FASTA of unique original ONT molecules |
-| `files.tiara`, `files.barrnap` and `files.phased_ends` | Tiara, rDNA and phased telomere-family evidence compatible with the primary GFA |
-| `files.reviewed_replay`, `files.replay_plan`, `files.replay_gaps` and `files.replay_patches` | Approved replay FASTA, assembly plan, typed gap table and HiFi patch ledger |
-| `archived_wall_seconds` | Verified archive runtimes by arm under `hifiasm` and `reviewed_replay` |
-| `threads` | Thread count for minimap2 |
-| `ont_independent_of_hifiasm` | Boolean. Use `true` only with documented proof that this ONT pool was excluded from graph construction. |
+| Input JSON key                                                                               | Value                                                                                                   |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `files.reference`                                                                            | Curated reference FASTA with records I, II, III, IV, V and X                                            |
+| `files.hifiasm`                                                                              | Matching Hifiasm primary-contig FASTA                                                                   |
+| `files.primary` and `files.raw`                                                              | Primary and raw unitig GFAs from that Hifiasm build                                                     |
+| `files.ont_subset`                                                                           | FASTA or bgzipped FASTA of unique original ONT molecules                                                |
+| `files.tiara`, `files.barrnap` and `files.phased_ends`                                       | Tiara, rDNA and phased telomere-family evidence compatible with the primary GFA                         |
+| `files.reviewed_replay`, `files.replay_plan`, `files.replay_gaps` and `files.replay_patches` | Approved replay FASTA, assembly plan, typed gap table and HiFi patch ledger                             |
+| `archived_wall_seconds`                                                                      | Verified archive runtimes by arm under `hifiasm` and `reviewed_replay`                                  |
+| `threads`                                                                                    | Thread count for minimap2                                                                               |
+| `ont_independent_of_hifiasm`                                                                 | Boolean. Use `true` only with documented proof that this ONT pool was excluded from graph construction. |
 
 Add original-read files, Hifiasm logs, tool revisions and software image paths to the manifest. The runner records SHA-256 checksums for each path under `files`. Use the verified `gfapdefinisher` and minimap2 environment on the compute worker. The Farm22 comparison uses the same `gfapdefinisher` revision and software image as the archived pdefinisher replay.
 

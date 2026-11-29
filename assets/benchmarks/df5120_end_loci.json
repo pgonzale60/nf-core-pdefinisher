@@ -1,14 +1,102 @@
 [
-    {"id": "I:5p", "cap": "utg000039l", "cap_strand": "-", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000]},
-    {"id": "I:3p", "cap": "utg000101l", "cap_strand": "+", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000]},
-    {"id": "II:5p", "cap": "utg000205l", "cap_strand": "-", "core_anchor": [150000, 20000], "cap_anchor": [1000, 15000]},
-    {"id": "II:3p", "cap": "utg000053l", "cap_strand": "-", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000], "control": "rdna"},
-    {"id": "III:5p", "cap": "utg000150l", "cap_strand": "+", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000], "control": "shared_repeat", "bridge_graph": "primary", "bridge": [["utg000150l", "+", 5000, 15999], ["utg000103l", "-", 44000, 64673]]},
-    {"id": "III:3p", "cap": "utg000115l", "cap_strand": "+", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000]},
-    {"id": "IV:5p", "cap": "utg000217l", "cap_strand": "+", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000], "bridge_graph": "primary", "bridge": [["utg000217l", "+", 6000, 13241], ["utg000069l", "-", 48000, 78783]]},
-    {"id": "IV:3p", "cap": "utg000056l", "cap_strand": "+", "core_anchor": [150000, 20000], "cap_anchor": [1000, 15000], "bridge_graph": "primary", "bridge": [["utg000009l", "+", 8260000, 8279660], ["utg000056l", "+", 1000, 25000]]},
-    {"id": "V:5p", "cap": "utg000139l", "cap_strand": "-", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000]},
-    {"id": "V:3p", "cap": "utg000126l", "cap_strand": "-", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000], "bridge_graph": "raw", "bridge": [["utg000309l", "+", 28000, 43013], ["utg000274l", "-", 40000, 55434]]},
-    {"id": "X:5p", "cap": "utg000096l", "cap_strand": "-", "core_anchor": [150000, 20000], "cap_anchor": [8000, 25000]},
-    {"id": "X:3p", "cap": "utg000189l", "cap_strand": "-", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000]}
+    {
+        "id": "I:5p",
+        "cap": "utg000039l",
+        "cap_strand": "-",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 6000]
+    },
+    {
+        "id": "I:3p",
+        "cap": "utg000101l",
+        "cap_strand": "+",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 6000]
+    },
+    {
+        "id": "II:5p",
+        "cap": "utg000205l",
+        "cap_strand": "-",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 15000]
+    },
+    {
+        "id": "II:3p",
+        "cap": "utg000053l",
+        "cap_strand": "-",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 6000],
+        "control": "rdna"
+    },
+    {
+        "id": "III:5p",
+        "cap": "utg000150l",
+        "cap_strand": "+",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 6000],
+        "control": "shared_repeat",
+        "bridge_graph": "primary",
+        "bridge": [
+            ["utg000150l", "+", 5000, 15999],
+            ["utg000103l", "-", 44000, 64673]
+        ]
+    },
+    {
+        "id": "III:3p",
+        "cap": "utg000115l",
+        "cap_strand": "+",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 6000]
+    },
+    {
+        "id": "IV:5p",
+        "cap": "utg000217l",
+        "cap_strand": "+",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 6000],
+        "bridge_graph": "primary",
+        "bridge": [
+            ["utg000217l", "+", 6000, 13241],
+            ["utg000069l", "-", 48000, 78783]
+        ]
+    },
+    {
+        "id": "IV:3p",
+        "cap": "utg000056l",
+        "cap_strand": "+",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 15000],
+        "bridge_graph": "primary",
+        "bridge": [
+            ["utg000009l", "+", 8260000, 8279660],
+            ["utg000056l", "+", 1000, 25000]
+        ]
+    },
+    {
+        "id": "V:5p",
+        "cap": "utg000139l",
+        "cap_strand": "-",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 6000]
+    },
+    {
+        "id": "V:3p",
+        "cap": "utg000126l",
+        "cap_strand": "-",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [1000, 6000],
+        "bridge_graph": "raw",
+        "bridge": [
+            ["utg000309l", "+", 28000, 43013],
+            ["utg000274l", "-", 40000, 55434]
+        ]
+    },
+    {
+        "id": "X:5p",
+        "cap": "utg000096l",
+        "cap_strand": "-",
+        "core_anchor": [150000, 20000],
+        "cap_anchor": [8000, 25000]
+    },
+    { "id": "X:3p", "cap": "utg000189l", "cap_strand": "-", "core_anchor": [150000, 20000], "cap_anchor": [1000, 6000] }
 ]
