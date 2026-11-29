@@ -23,6 +23,7 @@ process GFAPDEFINISHER {
     tuple val(meta), path("${meta.id}.components.fasta"), emit: components_fasta
     tuple val(meta), path("${meta.id}.mitochondrial.fasta"), optional: true, emit: mitochondrial_fasta
     tuple val(meta), path('graph_evidence'), emit: evidence
+    tuple val(meta), path("${meta.id}.final_assembly_assessment.json"), emit: assessment
 
     script:
     def inputs = [raw_gfa: raw_gfa, tiara: tiara, barrnap: barrnap, ont_paf: ont_paf, raw_ont_paf: raw_ont_paf,
@@ -53,6 +54,7 @@ process GFAPDEFINISHER {
     if [[ -f graph_evidence/assembly/mitochondrial.fasta ]]; then
         ln graph_evidence/assembly/mitochondrial.fasta "${meta.id}.mitochondrial.fasta"
     fi
+    ln graph_evidence/evidence/final_assembly_assessment.json "${meta.id}.final_assembly_assessment.json"
     """
 
     stub:
@@ -60,6 +62,6 @@ process GFAPDEFINISHER {
     """
     mkdir graph_evidence
     touch "${meta.id}.curated.fasta${fasta_suffix}" "${meta.id}.curated.agp" "${meta.id}.components.fasta"
-    touch graph_evidence/inputs.json
+    touch graph_evidence/inputs.json "${meta.id}.final_assembly_assessment.json"
     """
 }

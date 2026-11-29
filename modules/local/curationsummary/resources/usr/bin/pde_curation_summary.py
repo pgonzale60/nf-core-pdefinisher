@@ -20,7 +20,9 @@ import os
 import sys
 from collections import defaultdict
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
+NA = "NA"
+NA_MD = "n/a"
 
 
 def get_script_fingerprint():
@@ -42,9 +44,15 @@ def parse_args():
     )
     parser.add_argument(
         "--scorecards",
-        nargs="+",
-        required=True,
+        nargs="*",
+        default=[],
         help="List of sample curation scorecard JSON files (*.curation_scorecard.json)",
+    )
+    parser.add_argument(
+        "--assessments",
+        nargs="*",
+        default=[],
+        help="Graph delivery final assessments named <sample>.final_assembly_assessment.json",
     )
     parser.add_argument(
         "--validations",
@@ -98,7 +106,7 @@ def classify_tier(sample_data):
         return "Tier 2: Silver (End Caps Complete)"
     elif is_gapless and post_t2t_pct >= 85.0:
         return "Tier 2: Silver (Gapless Near-Complete Caps)"
-    elif post_t2t_pct > pre_t2t_pct or gaps_resolved > 0:
+    elif pre_t2t_pct is not None and (post_t2t_pct > pre_t2t_pct or gaps_resolved > 0):
         return "Tier 3: Bronze (Substantially Improved)"
     else:
         return "Tier 4: Attention Needed"
@@ -250,8 +258,104 @@ def parse_sample_record(sc):
     data["telo_unitigs_assigned"] = telo_u.get("assigned_count", 0)
     data["telo_unitigs_unassigned"] = telo_u.get("unassigned_count", 0)
 
+    data["germline_cap_termini"] = t2t.get("germline_cap_termini")
+    data["somatic_boundary_termini"] = t2t.get("somatic_boundary_termini")
+    data["unresolved_termini"] = t2t.get("unresolved_termini")
+    data["nuclear_gaps"] = gap.get("nuclear_gaps")
+    data["gaps_outside_nuclear_scope"] = gap.get("gaps_outside_nuclear_scope")
+    data["evidence_route"] = "bam"
+
     data["tier"] = classify_tier(data)
     return data
+
+
+# Metrics that only a BAM-based delivery produces; a graph-only sample reports them as unavailable.
+BAM_ONLY_KEYS = (
+    "pre_capped", "pre_t2t_pct", "t2t_gain_pct", "net_telo_bp_added", "baseline_gaps", "gaps_excised",
+    "gaps_patched", "gaps_resolved", "gap_resolution_pct", "patched_bp", "excised_bp", "pre_total_bp",
+    "post_total_bp", "delta_bp", "rdna_delta_bp", "non_rdna_delta_bp", "pre_scaffolds", "post_scaffolds",
+    "scaffolds_delta", "pre_n50", "post_n50", "pre_chr_n50", "post_chr_n50", "pre_n_bp", "post_n_bp",
+    "transfers_count", "fissions_count", "transferred_bp", "severed_bp", "purged_haplotigs_count",
+    "purged_haplotigs_bp", "purged_rdna_count", "purged_rdna_bp", "primary_purity_pct",
+    "mathematically_conserved", "discrepancy_bp", "core_span_bp", "core_median_cov", "grs_span_bp",
+    "grs_median_cov", "grs_threshold", "grs_fraction_pct", "canon_grs_bp", "unplaced_grs_bp",
+    "unplaced_uncertain_bp", "unplaced_core_bp", "min_elim_bp", "max_elim_bp", "min_elim_pct",
+    "max_elim_pct", "est_elim_bp", "est_elim_pct", "telo_unitigs_assembled", "telo_unitigs_assigned",
+    "telo_unitigs_unassigned",
+)
+ASSESSMENT_SUFFIX = ".final_assembly_assessment.json"
+
+
+def sample_from_assessment_path(path):
+    name = os.path.basename(path)
+    return name[: -len(ASSESSMENT_SUFFIX)] if name.endswith(ASSESSMENT_SUFFIX) else name
+
+
+def assessment_final_state(assessment):
+    """Final-state fields shared with the delivery's final_assembly_assessment.json (nuclear scope only for ends/rDNA)."""
+    ends = assessment["ends"]
+    counts = assessment["end_counts"]
+    total_termini = len(ends)
+    post_capped = total_termini - counts["unresolved"]
+    unresolved = [e for e in ends if e["state"] == "unresolved"]
+    remaining_gaps = sum(len(group) for group in assessment["gaps"].values())
+    remaining_non_rdna = len(assessment["unsupported_nuclear_gaps"])
+    return {
+        "chromosomes_count": len(assessment["nuclear_chromosomes"]),
+        "total_termini": total_termini,
+        "post_capped": post_capped,
+        "post_t2t_pct": round(post_capped / total_termini * 100.0, 2) if total_termini else 0.0,
+        "end_caps_complete": assessment["end_caps_complete"],
+        "is_finished_gold": assessment["finished_germline_t2t"],
+        "uncapped_ends": [f"{e['chrom']} {'5' if e['side'] == '5p' else '3'}'" for e in unresolved],
+        "terminus_status_breakdown": {f"{e['chrom']}_{e['side']}": e["state"].upper() for e in ends},
+        "germline_cap_termini": counts["germline_cap"],
+        "somatic_boundary_termini": counts["somatic_boundary"],
+        "unresolved_termini": counts["unresolved"],
+        "remaining_gaps": remaining_gaps,
+        "rdna_gaps": assessment["supported_rdna_gaps"],
+        "remaining_non_rdna_gaps": remaining_non_rdna,
+        "is_gapless": remaining_gaps == 0,
+        "is_gapless_non_rdna": remaining_non_rdna == 0,
+        "nuclear_gaps": len(assessment["gaps"]["nuclear"]),
+        "gaps_outside_nuclear_scope": len(assessment["gaps"]["mitochondrial"]) + len(assessment["gaps"]["unplaced"]),
+    }
+
+
+def parse_assessment_record(sample, assessment):
+    """Cohort row for a graph-delivered sample: final state from the assessment, BAM metrics unavailable."""
+    data = dict.fromkeys(BAM_ONLY_KEYS)
+    data["sample"] = sample
+    data["evidence_route"] = "graph"
+    data.update(assessment_final_state(assessment))
+    data["tier"] = classify_tier(data)
+    return data
+
+
+def merge_assessment(record, assessment):
+    """A sample delivered through the graph route reports the graph delivery's final state, keeping its BAM evidence."""
+    record.update(assessment_final_state(assessment))
+    record["evidence_route"] = "bam+graph"
+    if record["baseline_gaps"] is not None:
+        record["gaps_resolved"] = max(0, record["baseline_gaps"] - record["remaining_gaps"])
+        record["gap_resolution_pct"] = (
+            round(record["gaps_resolved"] / record["baseline_gaps"] * 100.0, 1)
+            if record["baseline_gaps"] > 0
+            else (100.0 if record["remaining_gaps"] == 0 else 0.0)
+        )
+    if record["pre_t2t_pct"] is not None:
+        record["t2t_gain_pct"] = round(record["post_t2t_pct"] - record["pre_t2t_pct"], 1)
+    record["tier"] = classify_tier(record)
+
+
+def _n(value, spec=""):
+    """Format a possibly-unavailable number."""
+    return NA_MD if value is None else format(value, spec)
+
+
+def _tot(samples, key):
+    """Sum a metric over the samples that report it; unavailable (None) values are skipped."""
+    return sum(s[key] for s in samples if s.get(key) is not None)
 
 
 def compute_cohort_aggregates(samples_data):
@@ -260,74 +364,80 @@ def compute_cohort_aggregates(samples_data):
     if total_genomes == 0:
         return {}
 
-    t2t_pre = sum(1 for s in samples_data if s["pre_t2t_pct"] == 100.0)
+    pre = [s for s in samples_data if s["pre_t2t_pct"] is not None]
+    pre_gaps = [s for s in samples_data if s["baseline_gaps"] is not None]
+    t2t_pre = sum(1 for s in pre if s["pre_t2t_pct"] == 100.0)
     t2t_post = sum(1 for s in samples_data if s["end_caps_complete"])
     near_t2t_post = sum(
         1 for s in samples_data if s["post_t2t_pct"] >= 85.0 and not s["end_caps_complete"]
     )
 
-    gapless_pre = sum(1 for s in samples_data if s["baseline_gaps"] == 0)
+    gapless_pre = sum(1 for s in pre_gaps if s["baseline_gaps"] == 0)
     gapless_post = sum(1 for s in samples_data if s["is_gapless"])
     gapless_non_rdna_post = sum(1 for s in samples_data if s["is_gapless_non_rdna"])
 
     gold_finished = sum(1 for s in samples_data if s["is_finished_gold"])
 
     total_termini = sum(s["total_termini"] for s in samples_data)
-    pre_capped_termini = sum(s["pre_capped"] for s in samples_data)
+    pre_evidence_termini = sum(s["total_termini"] for s in pre)
+    pre_capped_termini = _tot(samples_data, "pre_capped")
     post_capped_termini = sum(s["post_capped"] for s in samples_data)
-    net_telo_added = post_capped_termini - pre_capped_termini
-    net_telo_bp = sum(s["net_telo_bp_added"] for s in samples_data)
+    post_capped_pre_evidence = sum(s["post_capped"] for s in pre)
+    net_telo_added = post_capped_pre_evidence - pre_capped_termini
+    net_telo_bp = _tot(samples_data, "net_telo_bp_added")
 
-    total_u_assembled = sum(s.get("telo_unitigs_assembled", 0) for s in samples_data)
-    total_u_assigned = sum(s.get("telo_unitigs_assigned", 0) for s in samples_data)
-    total_u_unassigned = sum(s.get("telo_unitigs_unassigned", 0) for s in samples_data)
+    total_u_assembled = _tot(samples_data, "telo_unitigs_assembled")
+    total_u_assigned = _tot(samples_data, "telo_unitigs_assigned")
+    total_u_unassigned = _tot(samples_data, "telo_unitigs_unassigned")
     u_assignment_pct = (
         round((total_u_assigned / total_u_assembled) * 100.0, 1)
         if total_u_assembled > 0
         else 0.0
     )
 
-    baseline_gaps = sum(s["baseline_gaps"] for s in samples_data)
+    baseline_gaps = _tot(samples_data, "baseline_gaps")
     remaining_gaps = sum(s["remaining_gaps"] for s in samples_data)
-    gaps_resolved = sum(s["gaps_resolved"] for s in samples_data)
-    gaps_excised = sum(s["gaps_excised"] for s in samples_data)
-    gaps_patched = sum(s["gaps_patched"] for s in samples_data)
-    patched_bp = sum(s["patched_bp"] for s in samples_data)
-    excised_bp = sum(s["excised_bp"] for s in samples_data)
+    remaining_gaps_pre_evidence = sum(s["remaining_gaps"] for s in pre_gaps)
+    gaps_resolved = _tot(samples_data, "gaps_resolved")
+    gaps_excised = _tot(samples_data, "gaps_excised")
+    gaps_patched = _tot(samples_data, "gaps_patched")
+    patched_bp = _tot(samples_data, "patched_bp")
+    excised_bp = _tot(samples_data, "excised_bp")
 
     gap_reduction_pct = (
         round((gaps_resolved / baseline_gaps) * 100.0, 1)
         if baseline_gaps > 0
-        else (100.0 if remaining_gaps == 0 else 0.0)
+        else (100.0 if remaining_gaps_pre_evidence == 0 else 0.0)
     )
 
     unplaced_scaffolds_absorbed = sum(
-        -s["scaffolds_delta"] for s in samples_data if s["scaffolds_delta"] < 0
+        -s["scaffolds_delta"] for s in samples_data if s["scaffolds_delta"] is not None and s["scaffolds_delta"] < 0
     )
-    purged_haplotigs_bp = sum(s["purged_haplotigs_bp"] for s in samples_data)
-    purged_rdna_bp = sum(s["purged_rdna_bp"] for s in samples_data)
-    net_length_delta_bp = sum(s["delta_bp"] for s in samples_data)
-    net_rdna_delta_bp = sum(s["rdna_delta_bp"] for s in samples_data)
-    net_non_rdna_delta_bp = sum(s["non_rdna_delta_bp"] for s in samples_data)
+    purged_haplotigs_bp = _tot(samples_data, "purged_haplotigs_bp")
+    purged_rdna_bp = _tot(samples_data, "purged_rdna_bp")
+    net_length_delta_bp = _tot(samples_data, "delta_bp")
+    net_rdna_delta_bp = _tot(samples_data, "rdna_delta_bp")
+    net_non_rdna_delta_bp = _tot(samples_data, "non_rdna_delta_bp")
 
-    conserved_count = sum(1 for s in samples_data if s["mathematically_conserved"])
+    audited = [s for s in samples_data if s["mathematically_conserved"] is not None]
+    conserved_count = sum(1 for s in audited if s["mathematically_conserved"])
 
-    tot_core_bp = sum(s.get("core_span_bp", 0) for s in samples_data)
-    tot_grs_bp = sum(s.get("grs_span_bp", 0) for s in samples_data)
+    tot_core_bp = _tot(samples_data, "core_span_bp")
+    tot_grs_bp = _tot(samples_data, "grs_span_bp")
     tot_compartment_bp = tot_core_bp + tot_grs_bp
     cohort_grs_fraction_pct = round((tot_grs_bp / tot_compartment_bp) * 100.0, 2) if tot_compartment_bp > 0 else 0.0
-    weighted_core_cov = sum(s.get("core_span_bp", 0) * s.get("core_median_cov", 0.0) for s in samples_data)
-    weighted_grs_cov = sum(s.get("grs_span_bp", 0) * s.get("grs_median_cov", 0.0) for s in samples_data)
+    weighted_core_cov = sum(s["core_span_bp"] * s["core_median_cov"] for s in samples_data if s["core_span_bp"] is not None)
+    weighted_grs_cov = sum(s["grs_span_bp"] * s["grs_median_cov"] for s in samples_data if s["grs_span_bp"] is not None)
     cohort_core_cov = round(weighted_core_cov / tot_core_bp, 1) if tot_core_bp > 0 else 0.0
     cohort_grs_cov = round(weighted_grs_cov / tot_grs_bp, 1) if tot_grs_bp > 0 else 0.0
 
-    tot_canon_grs_bp = sum(s.get("canon_grs_bp", s.get("grs_span_bp", 0)) for s in samples_data)
-    tot_unplaced_grs_bp = sum(s.get("unplaced_grs_bp", 0) for s in samples_data)
-    tot_unplaced_uncertain_bp = sum(s.get("unplaced_uncertain_bp", 0) for s in samples_data)
-    tot_unplaced_core_bp = sum(s.get("unplaced_core_bp", 0) for s in samples_data)
-    tot_min_elim_bp = sum(s.get("min_elim_bp", s.get("grs_span_bp", 0)) for s in samples_data)
-    tot_max_elim_bp = sum(s.get("max_elim_bp", s.get("grs_span_bp", 0)) for s in samples_data)
-    tot_est_elim_bp = sum(s.get("est_elim_bp", s.get("grs_span_bp", 0)) for s in samples_data)
+    tot_canon_grs_bp = _tot(samples_data, "canon_grs_bp")
+    tot_unplaced_grs_bp = _tot(samples_data, "unplaced_grs_bp")
+    tot_unplaced_uncertain_bp = _tot(samples_data, "unplaced_uncertain_bp")
+    tot_unplaced_core_bp = _tot(samples_data, "unplaced_core_bp")
+    tot_min_elim_bp = _tot(samples_data, "min_elim_bp")
+    tot_max_elim_bp = _tot(samples_data, "max_elim_bp")
+    tot_est_elim_bp = _tot(samples_data, "est_elim_bp")
     cohort_min_elim_pct = round((tot_min_elim_bp / tot_compartment_bp) * 100.0, 2) if tot_compartment_bp > 0 else 0.0
     cohort_max_elim_pct = round((tot_max_elim_bp / tot_compartment_bp) * 100.0, 2) if tot_compartment_bp > 0 else 0.0
     cohort_est_elim_pct = round((tot_est_elim_bp / tot_compartment_bp) * 100.0, 2) if tot_compartment_bp > 0 else 0.0
@@ -338,6 +448,7 @@ def compute_cohort_aggregates(samples_data):
 
     return {
         "total_genomes": total_genomes,
+        "pre_evidence_genomes": len(pre),
         "gold_finished_genomes": gold_finished,
         "gold_finished_pct": round((gold_finished / total_genomes) * 100.0, 1),
         "t2t_genomes_pre": t2t_pre,
@@ -350,8 +461,12 @@ def compute_cohort_aggregates(samples_data):
         "gapless_non_rdna_post": gapless_non_rdna_post,
         "gapless_non_rdna_post_pct": round((gapless_non_rdna_post / total_genomes) * 100.0, 1),
         "total_termini": total_termini,
+        "pre_evidence_termini": pre_evidence_termini,
         "pre_capped_termini": pre_capped_termini,
         "post_capped_termini": post_capped_termini,
+        "germline_cap_termini": _tot(samples_data, "germline_cap_termini"),
+        "somatic_boundary_termini": _tot(samples_data, "somatic_boundary_termini"),
+        "unresolved_termini": _tot(samples_data, "unresolved_termini"),
         "net_telo_added": net_telo_added,
         "cohort_t2t_completeness_pct": (
             round((post_capped_termini / total_termini) * 100.0, 1)
@@ -392,8 +507,9 @@ def compute_cohort_aggregates(samples_data):
         "total_unitigs_assigned": total_u_assigned,
         "total_unitigs_unassigned": total_u_unassigned,
         "unitig_assignment_pct": u_assignment_pct,
+        "audit_reconciled_genomes": len(audited),
         "mathematically_conserved_count": conserved_count,
-        "mathematically_conserved_all": (conserved_count == total_genomes),
+        "mathematically_conserved_all": (conserved_count == len(audited)),
         "tier_distribution": dict(tier_counts),
     }
 
@@ -419,21 +535,22 @@ def generate_markdown_report(prefix, agg, samples_data):
     )
     md.append(
         f"| **Genomes with Complete End Caps** | "
-        f"{agg['t2t_genomes_pre']} / {agg['total_genomes']} | "
+        f"{agg['t2t_genomes_pre']} / {agg['pre_evidence_genomes']} with pre-curation evidence | "
         f"**{agg['t2t_genomes_post']} / {agg['total_genomes']} ({agg['t2t_genomes_post_pct']}%)** | "
-        f"+{agg['t2t_genomes_post'] - agg['t2t_genomes_pre']} assemblies ({agg.get('near_t2t_genomes_post', 0)} near-complete) |"
+        f"{agg.get('near_t2t_genomes_post', 0)} near-complete |"
     )
     md.append(
         f"| **Non-rDNA Gapless Genomes** | "
-        f"{agg['gapless_genomes_pre']} / {agg['total_genomes']} | "
+        f"{agg['gapless_genomes_pre']} / {agg['pre_evidence_genomes']} with pre-curation evidence | "
         f"**{agg['gapless_non_rdna_post']} / {agg['total_genomes']} ({agg['gapless_non_rdna_post_pct']}%)** | "
-        f"+{agg['gapless_non_rdna_post'] - agg['gapless_genomes_pre']} non-rDNA gapless assemblies ({agg['gapless_genomes_post']} strictly 0 Ns) |"
+        f"{agg['gapless_genomes_post']} strictly 0 Ns |"
     )
     md.append(
         f"| **Chromosome Termini Capped** | "
-        f"{agg['pre_capped_termini']} / {agg['total_termini']} | "
+        f"{agg['pre_capped_termini']} / {agg['pre_evidence_termini']} with pre-curation evidence | "
         f"**{agg['post_capped_termini']} / {agg['total_termini']} ({agg['cohort_t2t_completeness_pct']}%)** | "
-        f"+{agg['net_telo_added']} ends (+{agg['net_telo_bp']:,} bp telomeric tracts) |"
+        f"{agg['germline_cap_termini']} germline, {agg['somatic_boundary_termini']} somatic, {agg['unresolved_termini']} unresolved; "
+        f"+{agg['net_telo_added']} ends (+{agg['net_telo_bp']:,} bp telomeric tracts) in BAM-evaluated samples |"
     )
     if agg.get("total_unitigs_assembled", 0) > 0:
         md.append(
@@ -444,7 +561,7 @@ def generate_markdown_report(prefix, agg, samples_data):
         )
     md.append(
         f"| **Assembly Gaps Resolved** | "
-        f"{agg['baseline_gaps']} baseline gaps | "
+        f"{agg['baseline_gaps']} baseline gaps (pre-curation evidence) | "
         f"**{agg['remaining_gaps']} remaining gaps** | "
         f"**{agg['gaps_resolved']} gaps resolved ({agg['gap_reduction_pct']}%)** |"
     )
@@ -461,12 +578,18 @@ def generate_markdown_report(prefix, agg, samples_data):
         f"{unplaced_str} | "
         f"Net non-rDNA delta: {agg['net_non_rdna_delta_bp']:+,} bp (Total net delta: {agg['net_length_delta_bp']:+,} bp) |"
     )
-    conserved_badge = "100% Verified (0 Discrepancy)" if agg["mathematically_conserved_all"] else f"WARNING: {agg['total_genomes'] - agg['mathematically_conserved_count']} Mismatches"
+    audited = agg["audit_reconciled_genomes"]
+    if audited == 0:
+        conserved_badge = "n/a (no BAM audit)"
+    elif agg["mathematically_conserved_all"]:
+        conserved_badge = "100% Verified (0 Discrepancy)"
+    else:
+        conserved_badge = f"WARNING: {audited - agg['mathematically_conserved_count']} Mismatches"
     md.append(
         f"| **Mathematical Conservation** | "
         f"Audit reconciliation | "
         f"**{conserved_badge}** | "
-        f"{agg['mathematically_conserved_count']}/{agg['total_genomes']} assemblies strictly conserved |"
+        f"{agg['mathematically_conserved_count']}/{audited} audited assemblies strictly conserved |"
     )
     if agg.get("tot_core_bp", 0) > 0 or agg.get("tot_grs_bp", 0) > 0:
         tot_comp_mb = (agg["tot_core_bp"] + agg["tot_grs_bp"]) / 1e6
@@ -499,17 +622,17 @@ def generate_markdown_report(prefix, agg, samples_data):
     # 3. Master Scorecard Matrix Table
     md.append("### Per-Genome Curation Matrix\n")
     md.append(
-        "| Sample | Tier | Chrs | Gaps (Pre &rarr; Post) | Gaps Res. (%) | Gapless? | T2T Termini | T2T Score (%) | Finished? | Uncapped Ends | Non-rDNA Delta (bp) | Total Delta (bp) | Conserved? |"
+        "| Sample | Tier | Evidence | Chrs | Gaps (Pre &rarr; Post) | Gaps Res. (%) | Gapless? | T2T Termini | Ends (Germline/Somatic/Unresolved) | T2T Score (%) | Finished? | Uncapped Ends | Non-rDNA Delta (bp) | Total Delta (bp) | Conserved? |"
     )
     md.append(
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: |"
+        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: |"
     )
 
     for s in sorted(samples_data, key=lambda x: (x["tier"], -x["post_t2t_pct"], x["remaining_non_rdna_gaps"])):
-        gaps_str = f"{s['baseline_gaps']} &rarr; {s['remaining_gaps']}"
+        gaps_str = f"{_n(s['baseline_gaps'])} &rarr; {s['remaining_gaps']}"
         t2t_str = f"{s['post_capped']}/{s['total_termini']}"
         t2t_score_str = f"{s['post_t2t_pct']}%"
-        if s["t2t_gain_pct"] > 0:
+        if s["t2t_gain_pct"] is not None and s["t2t_gain_pct"] > 0:
             t2t_score_str += f" (+{s['t2t_gain_pct']}%)"
         if s["is_gapless"]:
             gapless_badge = "Yes"
@@ -519,18 +642,21 @@ def generate_markdown_report(prefix, agg, samples_data):
             gapless_badge = f"No ({s['remaining_non_rdna_gaps']})"
         finished_badge = "**Gold**" if s["is_finished_gold"] else ("Silver" if s["end_caps_complete"] or s["is_gapless_non_rdna"] else "No")
         uncapped_str = ", ".join(s["uncapped_ends"]) if s["uncapped_ends"] else "None"
-        conserved_str = "Yes" if s["mathematically_conserved"] else "No"
-        non_rdna_delta_str = f"{s['non_rdna_delta_bp']:+,}"
-        delta_str = f"{s['delta_bp']:+,}"
+        conserved_str = NA_MD if s["mathematically_conserved"] is None else ("Yes" if s["mathematically_conserved"] else "No")
+        non_rdna_delta_str = _n(s["non_rdna_delta_bp"], "+,")
+        delta_str = _n(s["delta_bp"], "+,")
+        ends_str = (
+            f"{_n(s['germline_cap_termini'])}/{_n(s['somatic_boundary_termini'])}/{_n(s['unresolved_termini'])}"
+        )
 
         md.append(
-            f"| `{s['sample']}` | {s['tier']} | {s['chromosomes_count']} | "
-            f"{gaps_str} | {s['gap_resolution_pct']}% | {gapless_badge} | "
-            f"{t2t_str} | {t2t_score_str} | {finished_badge} | "
+            f"| `{s['sample']}` | {s['tier']} | {s['evidence_route']} | {s['chromosomes_count']} | "
+            f"{gaps_str} | {_n(s['gap_resolution_pct'])}{'' if s['gap_resolution_pct'] is None else '%'} | {gapless_badge} | "
+            f"{t2t_str} | {ends_str} | {t2t_score_str} | {finished_badge} | "
             f"`{uncapped_str}` | {non_rdna_delta_str} | {delta_str} | {conserved_str} |"
         )
     md.append("")
-    md.append("*\\*Note: `Yes* (1 rDNA)` indicates that all non-rDNA sequence is completely gapless, with only an expected 100 bp INSDC/ENA rDNA array sizing placeholder remaining.*\n")
+    md.append("*\\*Note: `Yes* (1 rDNA)` indicates that all non-rDNA sequence is completely gapless, with only an expected 100 bp INSDC/ENA rDNA array sizing placeholder remaining. `n/a` marks BAM-derived or pre-curation metrics that the sample's evidence route does not provide.*\n")
 
     # 4. Actionable Uncapped Termini Diagnostic / Triage Guide
     uncapped_samples = [s for s in samples_data if not s["end_caps_complete"]]
@@ -570,7 +696,7 @@ def generate_markdown_report(prefix, agg, samples_data):
         md.append("| :--- | :---: | :---: | :---: | :---: | :---: | :--- |")
         for s in remaining_gap_samples:
             md.append(
-                f"| `{s['sample']}` | {s['baseline_gaps']} | {s['gaps_patched']} | {s['gaps_excised']} | "
+                f"| `{s['sample']}` | {_n(s['baseline_gaps'])} | {_n(s['gaps_patched'])} | {_n(s['gaps_excised'])} | "
                 f"**{s['remaining_non_rdna_gaps']}** | {s['remaining_gaps']} | "
                 f"Complex repetitive non-rDNA region / segmental duplication |"
             )
@@ -586,14 +712,16 @@ def generate_markdown_report(prefix, agg, samples_data):
     md.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
     for s in samples_data:
         md.append(
-            f"| `{s['sample']}` | {s['transfers_count']} | {s['fissions_count']} | "
-            f"{s['purged_haplotigs_bp']:,} bp | {s['purged_rdna_bp']:,} bp | "
-            f"{s['primary_purity_pct']}% |"
+            f"| `{s['sample']}` | {_n(s['transfers_count'])} | {_n(s['fissions_count'])} | "
+            f"{_n(s['purged_haplotigs_bp'], ',')}{'' if s['purged_haplotigs_bp'] is None else ' bp'} | "
+            f"{_n(s['purged_rdna_bp'], ',')}{'' if s['purged_rdna_bp'] is None else ' bp'} | "
+            f"{_n(s['primary_purity_pct'])}{'' if s['primary_purity_pct'] is None else '%'} |"
         )
     md.append("")
 
     # 7. Programmed DNA Elimination (PDE) Compartments
-    if any(s.get("core_span_bp", 0) > 0 or s.get("grs_span_bp", 0) > 0 for s in samples_data):
+    pde_samples = [s for s in samples_data if s.get("core_span_bp") is not None]
+    if any(s["core_span_bp"] > 0 or s["grs_span_bp"] > 0 for s in pde_samples):
         md.append("## Programmed DNA Elimination (PDE) Compartment Allocation\n")
         md.append(
             "Genome-wide partition between retained somatic core chromosomes and germline-restricted sequences (GRS) "
@@ -605,7 +733,7 @@ def generate_markdown_report(prefix, agg, samples_data):
         md.append(
             "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
         )
-        for s in sorted(samples_data, key=lambda x: x["sample"]):
+        for s in sorted(pde_samples, key=lambda x: x["sample"]):
             c_bp = s.get("core_span_bp", 0)
             c_cov = s.get("core_median_cov", 0.0)
             t_grs = s.get("grs_threshold", 0.0)
@@ -711,6 +839,12 @@ def generate_tsv_table(samples_data):
         "max_elim_pct",
         "est_elim_bp",
         "est_elim_pct",
+        "evidence_route",
+        "germline_cap_termini",
+        "somatic_boundary_termini",
+        "unresolved_termini",
+        "nuclear_gaps",
+        "gaps_outside_nuclear_scope",
     ]
 
     lines = ["\t".join(fields)]
@@ -721,11 +855,13 @@ def generate_tsv_table(samples_data):
             if f == "uncapped_ends":
                 row.append(",".join(val) if val else "None")
             elif f == "net_length_delta_bp":
-                row.append(str(s.get("delta_bp", 0)))
+                row.append(NA if s.get("delta_bp") is None else str(s["delta_bp"]))
             elif f == "non_rdna_length_delta_bp":
-                row.append(str(s.get("non_rdna_delta_bp", 0)))
+                row.append(NA if s.get("non_rdna_delta_bp") is None else str(s["non_rdna_delta_bp"]))
             elif f == "rdna_length_delta_bp":
-                row.append(str(s.get("rdna_delta_bp", 0)))
+                row.append(NA if s.get("rdna_delta_bp") is None else str(s["rdna_delta_bp"]))
+            elif val is None:
+                row.append(NA)
             elif isinstance(val, bool):
                 row.append("TRUE" if val else "FALSE")
             else:
@@ -799,8 +935,20 @@ def main():
         if sc:
             samples_data.append(parse_sample_record(sc))
 
+    by_sample = {s["sample"]: s for s in samples_data}
+    for path in args.assessments:
+        sample = sample_from_assessment_path(path)
+        assessment = load_scorecard(path)
+        if not assessment:
+            continue
+        if sample in by_sample:
+            merge_assessment(by_sample[sample], assessment)
+        else:
+            by_sample[sample] = parse_assessment_record(sample, assessment)
+            samples_data.append(by_sample[sample])
+
     if not samples_data:
-        print("ERROR: No valid sample scorecards were loaded.", file=sys.stderr)
+        print("ERROR: No valid sample scorecards or final assessments were loaded.", file=sys.stderr)
         sys.exit(1)
 
     print(
