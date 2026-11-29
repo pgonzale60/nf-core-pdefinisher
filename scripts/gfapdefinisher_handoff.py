@@ -16,6 +16,7 @@ from pathlib import Path
 from package_reviewed_assembly import package, read_fasta, sha256
 from curation_edit_plan import decide
 from approved_hifi_patches import apply_approved_patches, reference_layout
+from final_assessment import assess_final_assembly, end_tsv_lines, read_agp
 
 
 GAP = re.compile(r"N+")
@@ -188,6 +189,26 @@ def report_delivery(delivery, candidates, placements, config, recipe, out):
             "graph_end_candidates": ",".join(sorted(set(candidates[chrom, side]))),
         })
     write_rows(out, list(records[0]), records)
+
+
+def assess_delivery(delivery, chromosomes, motif, min_repeats, out):
+    """Run the shared final-assembly evaluator over the packaged nuclear FASTA/AGP."""
+    fasta = next(path for path in (delivery / "assembly.fasta", delivery / "assembly.fasta.gz") if path.is_file())
+    sequences = dict(read_fasta(fasta))
+    if (mitochondrial := delivery / "mitochondrial.fasta").is_file():
+        sequences.update(read_fasta(mitochondrial))
+    plan_path = delivery / "assembly_plan.json"
+    objects = json.loads(plan_path.read_text())["objects"] if plan_path.is_file() else {}
+    evidence = {
+        (chrom, side): {"germline_edit": True}
+        for chrom, obj in objects.items() for side in obj.get("caps", {})
+    }
+    assessment = assess_final_assembly(
+        sequences, read_agp(delivery / "assembly.agp"), chromosomes, motif, min_repeats, evidence, sorted(chromosomes)
+    )
+    (out / "final_assembly_assessment.json").write_text(json.dumps(assessment, indent=2) + "\n")
+    (out / "final_assembly_ends.tsv").write_text("\n".join(end_tsv_lines(assessment)) + "\n")
+    return assessment
 
 
 def source_records(path, ids):
@@ -410,6 +431,7 @@ def run_finishing(args, out):
             edit_plan["mitochondrial_fasta_sha256"] = sha256(mitochondrial)
             edit_plan_path.write_text(json.dumps(edit_plan, sort_keys=True, indent=2) + "\n")
         report_delivery(delivery, candidates, placements, config, args.recipe, evidence / "curated_end_review.tsv")
+        assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence)
         inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=args.recipe,
                       tiara=args.tiara, barrnap=args.barrnap, ont_paf=ont_paf,
                       ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, hifi_patch_approvals=args.hifi_patch_approvals)

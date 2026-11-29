@@ -211,7 +211,7 @@
 | `FILTERCHROMOSOMES` | `modules/local/filterchromosomes/main.nf` | `tuple val(meta), path(assembly)`<br>`val chr_names` | `tuple val(meta), path("*.chromosomes.fasta"), emit: chromosomes`<br>`tuple val(meta), path("*.non_chromosomal.fasta"), emit: non_chromosomal`<br>`tuple val("${task.process}"), val('seqkit'), val('2.10.0'), emit: versions_filterchromosomes, topic: versions` |
 | `FIMO` | `modules/local/fimo/main.nf` | `tuple val(meta), path(motif_meme), path(assembly)`<br>`val pvalue_thresh` | `tuple val(meta), path("*.fimo_genome_hits.tsv"), emit: tsv`<br>`tuple val(meta), path("*_fimo_out") , emit: outdir`<br>`tuple val("${task.process}"), val('fimo'), eval("fimo -version 2>&1 \| head -n 1 \| sed 's/.*version //'"), topic: versions, emit: versions_fimo` |
 | `FISHTELOMERICREADS` | `modules/local/fishtelomericreads/main.nf` | `tuple val(meta), path(reads), val(telomere_repeat)`<br>`val seed_copies`<br>`val max_k`<br>`val hdist`<br>`val bam_exclude_flags` | `tuple val(meta), path("${prefix}.broad_telomeric_reads.fasta.gz"), emit: reads`<br>`tuple val(meta), path("${prefix}.input_headers.sam"), emit: headers`<br>`tuple val(meta), path("${prefix}.fishing.log"), emit: log`<br>`tuple val("${task.process}"), val('samtools'), eval("samtools --version \| head -n 1 \| sed 's/samtools //'"), topic: versions, emit: versions_samtools`<br>`tuple val("${task.process}"), val('bbmap'), eval("bbduk.sh --version 2>&1 \| head -n 1 \| sed 's/BBMap version //'"), topic: versions, emit: versions_bbmap` |
-| `GFAPDEFINISHER` | `modules/local/gfapdefinisher/main.nf` | `tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),`<br>`path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(ont_reads), path(hifi_reads), path(recipe),`<br>`path(hifi_patch_approvals), path(bam_evidence), path(gap_patches, stageAs: 'hifi_gap_payloads')`<br>`path handoff_script`<br>`path package_script`<br>`path edit_plan_script`<br>`path hifi_patch_script`<br>`val executable` | `tuple val(meta), path("${meta.id}.curated.fasta*"), emit: curated_fasta`<br>`tuple val(meta), path("${meta.id}.curated.agp"), emit: curated_agp`<br>`tuple val(meta), path("${meta.id}.components.fasta"), emit: components_fasta`<br>`tuple val(meta), path("${meta.id}.mitochondrial.fasta"), optional: true, emit: mitochondrial_fasta`<br>`tuple val(meta), path('graph_evidence'), emit: evidence` |
+| `GFAPDEFINISHER` | `modules/local/gfapdefinisher/main.nf` | `tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),`<br>`path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(ont_reads), path(hifi_reads), path(recipe),`<br>`path(hifi_patch_approvals), path(bam_evidence), path(gap_patches, stageAs: 'hifi_gap_payloads')`<br>`path handoff_script`<br>`path package_script`<br>`path edit_plan_script`<br>`path hifi_patch_script`<br>`path assessment_lib`<br>`val executable` | `tuple val(meta), path("${meta.id}.curated.fasta*"), emit: curated_fasta`<br>`tuple val(meta), path("${meta.id}.curated.agp"), emit: curated_agp`<br>`tuple val(meta), path("${meta.id}.components.fasta"), emit: components_fasta`<br>`tuple val(meta), path("${meta.id}.mitochondrial.fasta"), optional: true, emit: mitochondrial_fasta`<br>`tuple val(meta), path('graph_evidence'), emit: evidence` |
 | `GFASTATSGAPS` | `modules/local/gfastatsgaps/main.nf` | `tuple val(meta), path(assembly)` | `tuple val(meta), path("*.gaps.bed"), emit: gaps_bed`<br>`tuple val("${task.process}"), val('gfastats'), eval("gfastats --version 2>&1 \| sed '1!d;s/.* //'"), topic: versions, emit: versions_gfastats` |
 | `GFATOFASTA` | `modules/local/gfatofasta/main.nf` | `tuple val(meta), path(gfa)` | `tuple val(meta), path("${prefix}.unitigs.fasta"), emit: fasta`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python` |
 | `HIFIASM` | `modules/local/hifiasm/main.nf` | `tuple val(meta) , path(long_reads, arity: '1..*'), path(ul_reads, arity: '0..*')`<br>`tuple val(meta2), path(hic_cram, arity: '0..*')`<br>`tuple val(meta3), path(paternal_kmer_dump), path(maternal_kmer_dump)`<br>`tuple val(meta4), path(bin_files)`<br>`tuple val(meta5), path(previous_log, stageAs: "log/*")` | `tuple val(meta), path("*.bin") , emit: bin_files , optional: true`<br>`tuple val(meta), path("*.gfa.gz") , emit: assembly_graphs , optional: true`<br>`tuple val(meta), path("*.fa") , emit: assembly_fasta , optional: true`<br>`tuple val(meta), path("*.ec.fa.gz") , emit: corrected_reads , optional: true`<br>`tuple val(meta), path("*.ovlp.paf.gz"), emit: read_overlaps , optional: true`<br>`tuple val(meta), path("*.bed.gz") , emit: bed , optional: true`<br>`tuple val(meta), path("*.log") , emit: log`<br>`tuple val("${task.process}"), val('hifiasm'), eval("hifiasm --version"), emit: versions_hifiasm, topic: versions`<br>`tuple val("${task.process}"), val('samtools'), eval('samtools --version \| head -1 \| sed -e "s/samtools //"'), emit: versions_samtools, topic: versions` |
@@ -350,29 +350,42 @@
 | `assign_chromosome_pde_segments` | `function` | `L219-L500` | `def assign_chromosome_pde_segments(chrom, blocks, input_segs_by_chr, red_repeats_by_chr)` | Assigns PDE segment classifications (putative_core / putative_GRS) and repeat |
 | `merge_curated_pde_segments` | `function` | `L503-L524` | `def merge_curated_pde_segments(raw_intervals, total_len)` | Sorts, resolves, and merges contiguous GRS/Core segments, filling novel/uncovered regions with putative_core. |
 | `load_fasta` | `function` | `L527-L550` | `def load_fasta(fasta_path)` | Loads a FASTA file (plain or gzipped) into a dictionary of {name: seq}. |
-| `revcomp` | `function` | `L553-L555` | `def revcomp(seq)` | — |
-| `parse_tsv_manifest` | `function` | `L558-L575` | `def parse_tsv_manifest(tsv_path)` | Parses a TSV manifest with headers into a list of dicts. |
-| `main` | `function` | `L578-L1592` | `def main()` | — |
+| `expose_rdna_placeholder_gaps` | `function` | `L553-L590` | `def expose_rdna_placeholder_gaps(blocks, components_pool)` | Split each rDNA cassette W block at its internal N runs so every placeholder is an explicit |
+| `revcomp` | `function` | `L593-L595` | `def revcomp(seq)` | — |
+| `parse_tsv_manifest` | `function` | `L598-L615` | `def parse_tsv_manifest(tsv_path)` | Parses a TSV manifest with headers into a list of dicts. |
+| `main` | `function` | `L618-L1633` | `def main()` | — |
 
 ### `modules/local/curationevaluator/resources/usr/bin/pde_evaluate_curation.py`
 
 | Symbol | Kind | Lines | Signature | Summary |
 | :--- | :--- | :--- | :--- | :--- |
-| `get_script_fingerprint` | `function` | `L28-L33` | `def get_script_fingerprint()` | — |
-| `chrom_sort_key` | `function` | `L36-L49` | `def chrom_sort_key(name)` | Sort chromosomes naturally with nuclear karyotype precedence (I, II, III, IV, V, X, etc.). |
-| `parse_args` | `function` | `L52-L74` | `def parse_args()` | — |
-| `load_fasta_stats` | `function` | `L77-L122` | `def load_fasta_stats(fasta_path)` | Parses a FASTA file (plain or gzipped) and extracts lengths, N counts, |
-| `read_fasta` | `function` | `L125-L146` | `def read_fasta(fasta_path)` | Reads FASTA file and returns dict mapping record id to full uppercase sequence. |
-| `compute_n50` | `function` | `L149-L162` | `def compute_n50(lengths)` | Calculates N50 and L50 given a list of sequence lengths. |
-| `parse_tsv` | `function` | `L165-L179` | `def parse_tsv(tsv_path)` | Parses a TSV into a list of dictionaries using header keys. Fails fast if file missing. |
-| `analyze_terminal_repeats` | `function` | `L182-L288` | `def analyze_terminal_repeats(red_bed_path, chrom, term, c_len, window_bp=5000)` | Analyzes repeat masking at a chromosome terminus. |
-| `compute_red_repeat_pct` | `function` | `L291-L325` | `def compute_red_repeat_pct(red_bed_path, chrom, start, end)` | Calculates exact percentage of bases masked by Red in interval [start, end]. |
-| `load_gap_evidence_map` | `function` | `L328-L350` | `def load_gap_evidence_map(gap_evidence_path)` | Loads gap_evidence.json into a lookup dictionary: (chrom, start, end) -> gap_dict. |
-| `classify_unresolved_gap` | `function` | `L353-L435` | `def classify_unresolved_gap(g_man=None, span_reads=0, n_unitigs=0, d_5p=25.0, d_3p=25.0)` | Classifies the concrete algorithmic stopping condition for an unresolved gap. |
-| `parse_agp_gaps` | `function` | `L438-L458` | `def parse_agp_gaps(agp_path)` | Extracts gap records (type N or U) from AGP. Fails fast if file missing. |
-| `parse_agp_rdna_intervals` | `function` | `L461-L484` | `def parse_agp_rdna_intervals(agp_path)` | Extracts genomic intervals for rDNA cassettes from AGP. |
-| `render_telomere_unitig_table` | `function` | `L487-L520` | `def render_telomere_unitig_table(f, telomere_unitig_inventory)` | Render markdown table and diagnostic summary for all independently assembled telomeric unitigs. |
-| `main` | `function` | `L523-L1638` | `def main()` | — |
+| `get_script_fingerprint` | `function` | `L33-L38` | `def get_script_fingerprint()` | — |
+| `chrom_sort_key` | `function` | `L41-L54` | `def chrom_sort_key(name)` | Sort chromosomes naturally with nuclear karyotype precedence (I, II, III, IV, V, X, etc.). |
+| `parse_args` | `function` | `L57-L79` | `def parse_args()` | — |
+| `load_fasta_stats` | `function` | `L82-L127` | `def load_fasta_stats(fasta_path)` | Parses a FASTA file (plain or gzipped) and extracts lengths, N counts, |
+| `read_fasta` | `function` | `L130-L151` | `def read_fasta(fasta_path)` | Reads FASTA file and returns dict mapping record id to full uppercase sequence. |
+| `compute_n50` | `function` | `L154-L167` | `def compute_n50(lengths)` | Calculates N50 and L50 given a list of sequence lengths. |
+| `parse_tsv` | `function` | `L170-L184` | `def parse_tsv(tsv_path)` | Parses a TSV into a list of dictionaries using header keys. Fails fast if file missing. |
+| `analyze_terminal_repeats` | `function` | `L187-L293` | `def analyze_terminal_repeats(red_bed_path, chrom, term, c_len, window_bp=5000)` | Analyzes repeat masking at a chromosome terminus. |
+| `compute_red_repeat_pct` | `function` | `L296-L330` | `def compute_red_repeat_pct(red_bed_path, chrom, start, end)` | Calculates exact percentage of bases masked by Red in interval [start, end]. |
+| `load_gap_evidence_map` | `function` | `L333-L355` | `def load_gap_evidence_map(gap_evidence_path)` | Loads gap_evidence.json into a lookup dictionary: (chrom, start, end) -> gap_dict. |
+| `classify_unresolved_gap` | `function` | `L358-L440` | `def classify_unresolved_gap(g_man=None, span_reads=0, n_unitigs=0, d_5p=25.0, d_3p=25.0)` | Classifies the concrete algorithmic stopping condition for an unresolved gap. |
+| `boundary_coord` | `function` | `L443-L451` | `def boundary_coord(card)` | Somatic boundary coordinate recorded on an action card; 0 when absent. |
+| `render_telomere_unitig_table` | `function` | `L455-L488` | `def render_telomere_unitig_table(f, telomere_unitig_inventory)` | Render markdown table and diagnostic summary for all independently assembled telomeric unitigs. |
+| `main` | `function` | `L491-L1606` | `def main()` | — |
+
+### `modules/local/curationevaluator/resources/usr/lib/final_assessment.py`
+
+| Symbol | Kind | Lines | Signature | Summary |
+| :--- | :--- | :--- | :--- | :--- |
+| `terminal_repeats` | `function` | `L24-L44` | `def terminal_repeats(sequence, motif, side, max_tip_gap=25)` | Count canonical telomere repeat bp in the terminal tract, bridging small indels/variants. |
+| `end_tract_bp` | `function` | `L47-L50` | `def end_tract_bp(sequence, motif, side)` | Oriented terminal tract for a forward-strand motif: the 5' end carries its reverse complement. |
+| `read_agp` | `function` | `L53-L68` | `def read_agp(path)` | Return {object: [row, ...]} in file order. Rows are 1-based inclusive as written in the AGP. |
+| `partition_records` | `function` | `L71-L76` | `def partition_records(names, chromosomes)` | Split FASTA record IDs into nuclear chromosomes, mitochondrial records and unplaced scaffolds. |
+| `_gap_calls` | `function` | `L79-L101` | `def _gap_calls(sequence, agp_rows)` | Classify each N run of one sequence against the AGP rows that describe it. |
+| `classify_end` | `function` | `L104-L120` | `def classify_end(tract_present, evidence)` | Return (state, basis) for one chromosome end. `evidence` carries explicit calls only: |
+| `assess_final_assembly` | `function` | `L123-L167` | `def assess_final_assembly(sequences, agp, chromosomes, motif, min_repeats, end_evidence=None, chromosome_order=None)` | Assess final sequences against their AGP. |
+| `end_tsv_lines` | `function` | `L173-L176` | `def end_tsv_lines(assessment)` | — |
 
 ### `modules/local/curationsummary/resources/usr/bin/pde_curation_summary.py`
 
@@ -381,14 +394,14 @@
 | `get_script_fingerprint` | `function` | `L26-L31` | `def get_script_fingerprint()` | — |
 | `parse_args` | `function` | `L34-L65` | `def parse_args()` | — |
 | `load_scorecard` | `function` | `L68-L78` | `def load_scorecard(filepath)` | Load and validate a single sample curation scorecard JSON file. |
-| `classify_tier` | `function` | `L81-L104` | `def classify_tier(sample_data)` | Classify sample into an executive curation status tier: |
-| `parse_sample_record` | `function` | `L107-L253` | `def parse_sample_record(sc)` | Extract and normalise metrics from a single sample scorecard. |
-| `compute_cohort_aggregates` | `function` | `L256-L397` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
-| `generate_markdown_report` | `function` | `L400-L638` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
-| `generate_tsv_table` | `function` | `L641-L734` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
-| `load_validation` | `function` | `L737-L746` | `def load_validation(filepath)` | Load a single sample curation validation JSON file. |
-| `render_validation_summary_section` | `function` | `L749-L788` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
-| `main` | `function` | `L791-L849` | `def main()` | — |
+| `classify_tier` | `function` | `L81-L104` | `def classify_tier(sample_data)` | Classify sample into an executive curation status tier. End-cap completeness and the |
+| `parse_sample_record` | `function` | `L107-L254` | `def parse_sample_record(sc)` | Extract and normalise metrics from a single sample scorecard. |
+| `compute_cohort_aggregates` | `function` | `L257-L398` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
+| `generate_markdown_report` | `function` | `L401-L639` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
+| `generate_tsv_table` | `function` | `L642-L735` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
+| `load_validation` | `function` | `L738-L747` | `def load_validation(filepath)` | Load a single sample curation validation JSON file. |
+| `render_validation_summary_section` | `function` | `L750-L789` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
+| `main` | `function` | `L792-L850` | `def main()` | — |
 
 ### `modules/local/curationsynthesis/resources/usr/bin/pde_curation_synthesis.py`
 

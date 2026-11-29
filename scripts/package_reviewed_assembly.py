@@ -9,11 +9,15 @@ import json
 import re
 import shutil
 import tempfile
+import sys
 from pathlib import Path
+
+# The shared end/gap evaluator lives with the curation evaluator module; a process stages it beside this script.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules/local/curationevaluator/resources/usr/lib"))
+from final_assessment import MITOCHONDRIAL_IDS, terminal_repeats  # noqa: E402
 
 
 GAP = re.compile("N+", re.IGNORECASE)
-MITOCHONDRIAL_IDS = {"chrmt", "chrm", "mt", "scaffold_mt", "mitochondrion", "mitochondria"}
 
 
 def read_fasta(path):
@@ -45,29 +49,6 @@ def sha256(path):
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def terminal_repeats(sequence, motif, side, max_tip_gap=25):
-    """Count canonical telomere repeat bp in the terminal tract, bridging small indels/variants."""
-    if side == "3p":
-        sequence = sequence[::-1]
-        motif = motif[::-1]
-    k = len(motif)
-    max_internal_gap = 2 * k
-    rotations = (motif[i:] + motif[:i] for i in range(k))
-    pattern = re.compile("|".join(rotations))
-    match = pattern.search(sequence, 0, min(len(sequence), max_tip_gap + k))
-    if match is None:
-        return 0
-    tract_bp = match.end() - match.start()
-    pos = match.end()
-    while pos < len(sequence):
-        nxt = pattern.search(sequence, pos, min(len(sequence), pos + max_internal_gap + k))
-        if nxt is None:
-            break
-        tract_bp += nxt.end() - nxt.start()
-        pos = nxt.end()
-    return tract_bp
 
 
 def assembly_intervals(seq, plan):

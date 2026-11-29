@@ -31,6 +31,8 @@ class TestCurationSummary(unittest.TestCase):
                 "post_capped_termini": 12,
                 "pre_t2t_score_pct": 83.3,
                 "post_t2t_score_pct": 100.0,
+                "end_caps_complete": True,
+                "finished_germline_t2t": True,
                 "uncapped_ends": [],
                 "net_telomeric_bp_added": 4500,
                 "terminus_status_breakdown": {},

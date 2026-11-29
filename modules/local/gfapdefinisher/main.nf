@@ -13,6 +13,7 @@ process GFAPDEFINISHER {
     path package_script
     path edit_plan_script
     path hifi_patch_script
+    path assessment_lib
     val executable
 
     output:

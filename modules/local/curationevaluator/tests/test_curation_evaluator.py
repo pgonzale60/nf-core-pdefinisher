@@ -350,6 +350,9 @@ class TestCurationEvaluator(unittest.TestCase):
                 content = mf.read()
             self.assertIn("scaffold_1 5'", content)
             self.assertIn("12 of 15 terminal reads carry", content)
+            self.assertIn("Unassigned Terminal Telomeric Clips", content)
+            self.assertNotIn("Somatic (Core) Chromosome End", content)
+            self.assertIn("**Finished Germline T2T**: **No**", content)
 
 
 if __name__ == "__main__":
