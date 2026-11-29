@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PDE_MOTIF_DISCOVERY`: core grid and auxiliary stage synced from `nf-core-cbmdiscovery` (SSOT-driven radii/widths, header-derived distal background, `REJECTED_TELOMERIC_ECHO` filter); aux telomere repeat taken from `meta.telomere_repeat` (#31).
 - Per-species publishing now writes to `<species>/analysis/<assembly_name>/pdefinisher/<dir>`; new optional samplesheet column `assembly_name`, required when `per_species_outdir` is set (#35).
 - `recon_motif.nf` is the standalone recon + motif entry (assembly + BAM in; mosdepth outputs, CBM motifs and DELFIES S2G out); the reconnaissance core now runs `MOSDEPTHCLASS` and no longer runs `SOFTCLIPENDS`, and mosdepth outputs are published (#70).
+- Per-locus graph closure approvals (`graph_approvals` samplesheet column) bound to the reference, primary GFA, and recipe; approved closures supersede overlapping BAM end edits while approved HiFi gap patches keep their liftover checks (#127).
 
 ### `Fixed`
 
