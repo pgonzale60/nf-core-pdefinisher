@@ -132,26 +132,35 @@ def report_candidates(catalog, placements, curated_paf, config, out):
     for end in rows(catalog):
         name, side = end["object_id"], end["side"]
         candidates = []
+        reference_spans = defaultdict(set)
         for _, qlen, qstart, qend, strand, chrom, clen, start, stop, _, _, mapq in alignments[name]:
             flip = strand == "-"
             is_left = (side == "5p") != flip
             target_side = "5p" if is_left else "3p"
             distance = start if is_left else clen - stop
             qdistance = qstart if side == "5p" else qlen - qend
-            if distance <= config["reference_end_window_bp"] and qdistance < qlen - qdistance:
+            reaches_tip = distance <= config["reference_end_window_bp"]
+            inward_alignment = mapq >= 20 and max(distance, qdistance) < min(qend - qstart, stop - start)
+            if (reaches_tip or inward_alignment) and qdistance < qlen - qdistance:
                 candidates.append((chrom, target_side, strand, distance, qdistance, mapq))
+                reference_spans[(chrom, target_side, strand)].add((start, stop, mapq))
                 by_curated_end[chrom, target_side].append(end["end_id"])
         ports = {unitig for unitig, _ in PORT.findall(",".join((end["horizon_port"], end["candidate_endings"])))}
         support = sorted({(p["record"], p["cluster_id"]) for unitig in ports for p in by_unitig[unitig]})
         annotations.append({
             **end,
             "curated_end_candidates": ";".join(":".join(map(str, c)) for c in sorted(set(candidates))),
+            "curated_end_alignment_spans": json.dumps([
+                {"record": chrom, "side": side, "strand": strand, "start": a, "end": b, "mapq": mapq}
+                for (chrom, side, strand), spans in sorted(reference_spans.items()) for a, b, mapq in sorted(spans)
+            ], separators=(",", ":")),
             "family_unitig_matches": ";".join(f"{unitig}:{family}" for unitig, family in support),
             "decision": "review_required" if candidates else "unplaced_graph_end",
         })
     with catalog.open() as handle:
         fields = handle.readline().rstrip("\n").split("\t")
-    write_rows(out, fields + ["curated_end_candidates", "family_unitig_matches", "decision"], annotations)
+    write_rows(out, fields + ["curated_end_candidates", "curated_end_alignment_spans",
+                              "family_unitig_matches", "decision"], annotations)
     return by_curated_end
 
 

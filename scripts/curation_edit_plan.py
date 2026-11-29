@@ -116,7 +116,7 @@ def catalog_candidates(row):
     return candidates
 
 
-def graph_proposals(lengths, candidate_rows, typed_ends):
+def graph_proposals(lengths, candidate_rows):
     proposals = []
     for row in candidate_rows:
         locations = {}
@@ -128,14 +128,13 @@ def graph_proposals(lengths, candidate_rows, typed_ends):
                 locations[record, side] = location
                 alignments.append({"record": record, "side": side, "strand": strand, "mapq": int(mapq),
                                    "reference_tip_distance": int(ref_dist), "graph_tip_distance": int(graph_dist)})
-        typed = typed_ends.get(row["end_id"])
         proposals.append(proposal("graph", row["end_id"], "graph_end_candidate", list(locations.values()), {
             "graph_category": row["category"], "horizon_port": row["horizon_port"],
             "competing_graph_ends": row["candidate_endings"], "family_unitig_matches": row["family_unitig_matches"],
             "candidate_ends": catalog_candidates(row),
             "certain_ports": row.get("certain_ports", ""), "certain_joins": row.get("certain_joins", ""),
             "reference_alignments": alignments,
-            "typed_end": typed,
+            "reference_alignment_spans": json.loads(row.get("curated_end_alignment_spans") or "[]"),
         }))
     return proposals
 
@@ -204,14 +203,13 @@ def terminal_port(layout, record, side):
     return end["record"] + outward
 
 
-def closure_veto(entry, candidate, typed_candidates, layout):
+def closure_veto(entry, candidate, typed_end, typed_candidates, layout):
     """Require distinct spanning molecules from the graph tool's typed evidence."""
     evidence = candidate["evidence"]
     record, side = entry["record"], entry["side"]
     if not any((a["record"], a["side"], a["strand"]) == (record, side, entry["strand"]) and a["mapq"] >= 20
                for a in evidence["reference_alignments"]):
         return "end_or_orientation_not_among_reference_alignments"
-    typed_end = evidence["typed_end"]
     if typed_end is None:
         return "typed_graph_evidence_required"
     chosen = next((c for c in typed_end["candidates"] if c["distal_port"] == entry["port"]), None)
@@ -290,9 +288,15 @@ def approve_closures(approvals, candidates, reference_records, reviewed_records,
         elif candidate is None:
             reason = "unknown_graph_end"
         else:
-            reason = closure_veto(entry, candidate, typed_candidates, layout)
+            reason = closure_veto(entry, candidate, typed_ends.get(end_id), typed_candidates, layout)
         if reason is None:
             splice, reason = closure_splice(entry, reference_records, reviewed_records)
+        if splice:
+            start, end = splice["inward_anchor"]
+            if not any((a["record"], a["side"], a["strand"]) == (*closure_end(entry), entry["strand"])
+                       and a["mapq"] >= 20 and a["start"] <= start < end <= a["end"]
+                       for a in candidate["evidence"]["reference_alignment_spans"]):
+                splice, reason = None, "inward_anchor_outside_curated_alignment"
         state = "accepted" if splice else "withheld"
         result = {"end_id": end_id, "record": entry["record"], "side": entry["side"], "port": entry["port"],
                   "status": state, "reason": reason}
@@ -310,7 +314,7 @@ def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, outp
     reference_records = dict(read_fasta(reference))
     lengths = {name: len(seq) for name, seq in reference_records.items()}
     reference_digest = sha256(reference)
-    candidates = graph_proposals(lengths, graph_rows, typed_ends or {}) + read_proposals(lengths, bam_artifacts)
+    candidates = graph_proposals(lengths, graph_rows) + read_proposals(lengths, bam_artifacts)
     accepted = None
     selected = reference
     if reviewed:

@@ -45,6 +45,7 @@ def scenario(tmp_path):
     row = {
         "end_id": "S:5p", "category": "shared", "horizon_port": "cap-", "family_unitig_matches": "",
         "curated_end_candidates": "I:5p:+:0:0:60",
+        "curated_end_alignment_spans": '[{"record":"I","side":"5p","strand":"+","start":0,"end":84,"mapq":60}]',
         "candidate_endings": "cap-[reads:3,family:C1];alt-[reads:1,family:C2]",
         "candidate_families": "C1;C2", "candidate_molecules": "r1,fam1,r2;r2",
     }
@@ -154,6 +155,14 @@ def test_a_legacy_read_anchor_cannot_change_the_delivered_end(tmp_path):
     assert plan["graph_closure_approvals"][0]["reason"] == "typed_graph_evidence_required"
 
 
+def test_inward_anchor_must_lie_on_the_proposed_curated_alignment(tmp_path):
+    s = scenario(tmp_path)
+    row = {**s["row"], "curated_end_alignment_spans":
+           '[{"record":"I","side":"5p","strand":"+","start":10,"end":84,"mapq":60}]'}
+    plan = run_decide(tmp_path, s, row)
+    assert plan["graph_closure_approvals"][0]["reason"] == "inward_anchor_outside_curated_alignment"
+
+
 @pytest.mark.parametrize(("changes", "tags", "reason"), [
     ({}, "cap-[family:C1];alt-[reads:1,family:C2]", "no_molecule_spans_proposed_join"),
     ({}, "cap-[partial,reads:3];alt-[reads:1,family:C2]", "partial_walk_cannot_approve_join"),
@@ -229,6 +238,7 @@ def test_three_prime_closure_is_accepted_and_reported_in_the_end_review(tmp_path
     }))
     row = {"end_id": "S:3p", "category": "bounded", "horizon_port": "tail+", "family_unitig_matches": "",
            "curated_end_candidates": "I:3p:+:0:0:60", "candidate_endings": "tail+[reads:2];alt+[reads:1,family:C2]",
+           "curated_end_alignment_spans": '[{"record":"I","side":"3p","strand":"+","start":0,"end":100,"mapq":60}]',
            "candidate_families": ";C2", "candidate_molecules": "r1;r2"}
     out = tmp_path / "plan.json"
     decide(reference, [row], [], reviewed, recipe, out, nuclear_chromosomes={"I"}, closure_approvals=approvals,

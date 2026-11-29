@@ -113,6 +113,20 @@ def test_reference_alignment_is_linked_to_its_proximal_scaffold_end(tmp_path):
     ]
 
 
+def test_long_inward_alignment_can_nominate_an_end_with_a_curated_terminal_overhang(tmp_path):
+    catalog = tmp_path / "catalog.tsv"
+    catalog.write_text("end_id\tobject_id\tside\thorizon_port\tcandidate_endings\nS:5p\tS\t5p\tu+\t\n")
+    paf = tmp_path / "scaffolds.paf"
+    paf.write_text("S\t7000000\t1228\t6992000\t-\tV\t7008000\t0\t6988000\t6975000\t7004000\t60\n")
+    config = {"mapping_min_bp": 500, "mapping_identity": 0.85, "reference_end_window_bp": 1000}
+    out = tmp_path / "proposals.tsv"
+    assert gfapdefinisher_handoff.report_candidates(catalog, [], paf, config, out)["V", "3p"] == ["S:5p"]
+    [proposal] = gfapdefinisher_handoff.rows(out)
+    assert json.loads(proposal["curated_end_alignment_spans"]) == [
+        {"record": "V", "side": "3p", "strand": "-", "start": 0, "end": 6988000, "mapq": 60},
+    ]
+
+
 def test_large_end_catalog_field_survives_proposal_round_trip(tmp_path):
     catalog = tmp_path / "end_catalog.tsv"
     candidate_endings = ",".join(f"utg{i:06d}+" for i in range(15_000))
