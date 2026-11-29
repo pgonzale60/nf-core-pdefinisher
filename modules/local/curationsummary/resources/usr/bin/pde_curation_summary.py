@@ -283,6 +283,11 @@ BAM_ONLY_KEYS = (
     "max_elim_pct", "est_elim_bp", "est_elim_pct", "telo_unitigs_assembled", "telo_unitigs_assigned",
     "telo_unitigs_unassigned",
 )
+# BAM-route metrics describing the assembly the BAM route produced; a graph delivery supersedes that assembly.
+SUPERSEDED_BY_GRAPH_KEYS = (
+    "post_total_bp", "post_scaffolds", "post_n50", "post_chr_n50", "post_n_bp", "delta_bp", "rdna_delta_bp",
+    "non_rdna_delta_bp", "scaffolds_delta", "primary_purity_pct", "mathematically_conserved", "discrepancy_bp",
+)
 ASSESSMENT_SUFFIX = ".final_assembly_assessment.json"
 
 
@@ -336,6 +341,7 @@ def merge_assessment(record, assessment):
     """A sample delivered through the graph route reports the graph delivery's final state, keeping its BAM evidence."""
     record.update(assessment_final_state(assessment))
     record["evidence_route"] = "bam+graph"
+    record.update(dict.fromkeys(SUPERSEDED_BY_GRAPH_KEYS))
     if record["baseline_gaps"] is not None:
         record["gaps_resolved"] = max(0, record["baseline_gaps"] - record["remaining_gaps"])
         record["gap_resolution_pct"] = (

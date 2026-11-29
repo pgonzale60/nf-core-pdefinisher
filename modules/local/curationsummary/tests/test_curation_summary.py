@@ -237,11 +237,14 @@ class TestCurationSummary(unittest.TestCase):
         # Mixed keeps its BAM evidence.
         self.assertEqual(mixed["pre_t2t_pct"], before_pre)
         self.assertEqual(mixed["evidence_route"], "bam+graph")
+        # Metrics of the superseded BAM-route assembly are not reported for the graph delivery.
+        self.assertIsNone(mixed["post_total_bp"])
+        self.assertIsNone(mixed["mathematically_conserved"])
 
         agg = compute_cohort_aggregates(samples)
         self.assertEqual(agg["total_genomes"], 3)
         self.assertEqual(agg["pre_evidence_genomes"], 2)
-        self.assertEqual(agg["audit_reconciled_genomes"], 2)
+        self.assertEqual(agg["audit_reconciled_genomes"], 1)
         self.assertEqual(agg["tot_core_bp"], 160000000)
 
         tsv = generate_tsv_table(samples).splitlines()

@@ -396,18 +396,18 @@
 | `load_scorecard` | `function` | `L76-L86` | `def load_scorecard(filepath)` | Load and validate a single sample curation scorecard JSON file. |
 | `classify_tier` | `function` | `L89-L112` | `def classify_tier(sample_data)` | Classify sample into an executive curation status tier. End-cap completeness and the |
 | `parse_sample_record` | `function` | `L115-L269` | `def parse_sample_record(sc)` | Extract and normalise metrics from a single sample scorecard. |
-| `sample_from_assessment_path` | `function` | `L289-L291` | `def sample_from_assessment_path(path)` | — |
-| `assessment_final_state` | `function` | `L294-L322` | `def assessment_final_state(assessment)` | Final-state fields shared with the delivery's final_assembly_assessment.json (nuclear scope only for ends/rDNA). |
-| `parse_assessment_record` | `function` | `L325-L332` | `def parse_assessment_record(sample, assessment)` | Cohort row for a graph-delivered sample: final state from the assessment, BAM metrics unavailable. |
-| `merge_assessment` | `function` | `L335-L348` | `def merge_assessment(record, assessment)` | A sample delivered through the graph route reports the graph delivery's final state, keeping its BAM evidence. |
-| `_n` | `function` | `L351-L353` | `def _n(value, spec='')` | Format a possibly-unavailable number. |
-| `_tot` | `function` | `L356-L358` | `def _tot(samples, key)` | Sum a metric over the samples that report it; unavailable (None) values are skipped. |
-| `compute_cohort_aggregates` | `function` | `L361-L514` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
-| `generate_markdown_report` | `function` | `L517-L767` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
-| `generate_tsv_table` | `function` | `L770-L871` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
-| `load_validation` | `function` | `L874-L883` | `def load_validation(filepath)` | Load a single sample curation validation JSON file. |
-| `render_validation_summary_section` | `function` | `L886-L925` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
-| `main` | `function` | `L928-L998` | `def main()` | — |
+| `sample_from_assessment_path` | `function` | `L294-L296` | `def sample_from_assessment_path(path)` | — |
+| `assessment_final_state` | `function` | `L299-L327` | `def assessment_final_state(assessment)` | Final-state fields shared with the delivery's final_assembly_assessment.json (nuclear scope only for ends/rDNA). |
+| `parse_assessment_record` | `function` | `L330-L337` | `def parse_assessment_record(sample, assessment)` | Cohort row for a graph-delivered sample: final state from the assessment, BAM metrics unavailable. |
+| `merge_assessment` | `function` | `L340-L354` | `def merge_assessment(record, assessment)` | A sample delivered through the graph route reports the graph delivery's final state, keeping its BAM evidence. |
+| `_n` | `function` | `L357-L359` | `def _n(value, spec='')` | Format a possibly-unavailable number. |
+| `_tot` | `function` | `L362-L364` | `def _tot(samples, key)` | Sum a metric over the samples that report it; unavailable (None) values are skipped. |
+| `compute_cohort_aggregates` | `function` | `L367-L520` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
+| `generate_markdown_report` | `function` | `L523-L773` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
+| `generate_tsv_table` | `function` | `L776-L877` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
+| `load_validation` | `function` | `L880-L889` | `def load_validation(filepath)` | Load a single sample curation validation JSON file. |
+| `render_validation_summary_section` | `function` | `L892-L931` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
+| `main` | `function` | `L934-L1004` | `def main()` | — |
 
 ### `modules/local/curationsynthesis/resources/usr/bin/pde_curation_synthesis.py`
 

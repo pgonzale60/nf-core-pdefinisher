@@ -115,10 +115,11 @@ workflow PDEFINISHER {
     //
     // MODULE: Cohort-level Curation Summary across all processed samples
     //
-    ch_all_scorecards   = AUTOMATED_PDE_CURATION.out.scorecard_json.map { _meta, f -> f }.toList()
-    ch_all_assessments  = GFAPDEFINISHER.out.assessment.map { _meta, f -> f }.toList()
-    ch_all_validations  = AUTOMATED_PDE_CURATION.out.validation_json.map { _meta, f -> f }.toList()
+    ch_all_scorecards   = AUTOMATED_PDE_CURATION.out.scorecard_json.map { _meta, f -> f }.toList().map { files -> [files] }
+    ch_all_assessments  = GFAPDEFINISHER.out.assessment.map { _meta, f -> f }.toList().map { files -> [files] }
+    ch_all_validations  = AUTOMATED_PDE_CURATION.out.validation_json.map { _meta, f -> f }.toList().map { files -> [files] }
 
+    // Wrap each list so combine() keeps the three file lists separate instead of flattening them.
     ch_summary_input = ch_all_scorecards
         .combine(ch_all_assessments)
         .combine(ch_all_validations)
