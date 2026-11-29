@@ -154,7 +154,7 @@ def report_candidates(catalog, placements, curated_paf, config, out):
     return by_curated_end
 
 
-def report_delivery(delivery, candidates, placements, config, recipe, out):
+def report_delivery(delivery, candidates, placements, config, recipe, closures, out):
     gaps = defaultdict(list)
     for gap in rows(delivery / "sequence_gaps.tsv"):
         gaps[gap["object"]].append(gap)
@@ -186,6 +186,7 @@ def report_delivery(delivery, candidates, placements, config, recipe, out):
             "nearest_gap_class": gap["gap_class"] if gap else "",
             "nearest_gap_linkage": gap["linkage_status"] if gap else "",
             "graph_end_candidates": ",".join(sorted(set(candidates[chrom, side]))),
+            "graph_closure_approval": closures.get((chrom, side), ""),
         })
     write_rows(out, list(records[0]), records)
 
@@ -370,7 +371,8 @@ def run_finishing(args, out):
         edit_plan_path = evidence / "curation_edit_plan.json"
         chromosomes = set(args.chromosomes.split(","))
         base = decide(args.curated, rows(graph_proposals_path), args.bam_evidence, reviewed, args.recipe, edit_plan_path,
-                      nuclear_chromosomes=chromosomes)
+                      nuclear_chromosomes=chromosomes, closure_approvals=args.graph_approvals,
+                      graph_sha256=sha256(args.gfa))
         if reviewed:
             base, plan = retain_reference_records(args.curated, reviewed, plan, Path(workspace))
         assembly, plan, patches = apply_approved_patches(
@@ -383,7 +385,8 @@ def run_finishing(args, out):
             edit_plan["hifi_gap_patches"] = patches
             by_gap = {patch["gap_id"]: patch for patch in patches}
             for proposal in edit_plan["proposals"]:
-                if not proposal["id"].startswith("bam:patches_manifest.tsv:") or proposal["kind"] != "PATCH_GAP_INSERTION":
+                if (not proposal["id"].startswith("bam:patches_manifest.tsv:") or proposal["kind"] != "PATCH_GAP_INSERTION"
+                        or proposal["decision"] == "superseded"):
                     continue
                 patch = by_gap.get(proposal["evidence"]["card_id"])
                 if patch:
@@ -393,6 +396,8 @@ def run_finishing(args, out):
                     elif patch["status"] == "already_present":
                         proposal["decision"] = "already_present"
             edit_plan_path.write_text(json.dumps(edit_plan, sort_keys=True, indent=2) + "\n")
+        if args.graph_approvals:
+            shutil.copyfile(args.graph_approvals, evidence / "graph_closure_approvals.json")
         if args.hifi_patch_approvals:
             shutil.copyfile(args.hifi_patch_approvals, evidence / "hifi_patch_approvals.json")
         if args.bam_evidence:
@@ -409,10 +414,14 @@ def run_finishing(args, out):
             edit_plan["delivery_sha256"] = sha256(delivery / "assembly.fasta")
             edit_plan["mitochondrial_fasta_sha256"] = sha256(mitochondrial)
             edit_plan_path.write_text(json.dumps(edit_plan, sort_keys=True, indent=2) + "\n")
-        report_delivery(delivery, candidates, placements, config, args.recipe, evidence / "curated_end_review.tsv")
+        closures = {(row["record"], row["side"]): f"{row['status']}:{row['reason']}:{row['end_id']}"
+                    for row in json.loads(edit_plan_path.read_text())["graph_closure_approvals"]}
+        report_delivery(delivery, candidates, placements, config, args.recipe, closures,
+                        evidence / "curated_end_review.tsv")
         inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=args.recipe,
                       tiara=args.tiara, barrnap=args.barrnap, ont_paf=ont_paf,
-                      ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, hifi_patch_approvals=args.hifi_patch_approvals)
+                      ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, hifi_patch_approvals=args.hifi_patch_approvals,
+                      graph_approvals=args.graph_approvals)
         (out / "inputs.json").write_text(json.dumps({
             "mode": "reviewed_replay" if args.recipe else "discovery",
             "native_phase_evidence": native_phase,
@@ -435,9 +444,12 @@ def main():
     parser.add_argument("--bam-evidence", type=Path, nargs="+", default=[])
     parser.add_argument("--gap-patches", type=Path)
     parser.add_argument("--hifi-patch-approvals", type=Path)
+    parser.add_argument("--graph-approvals", type=Path)
     args = parser.parse_args()
     if args.outdir.exists():
         parser.error(f"Output already exists: {args.outdir}")
+    if args.graph_approvals and not args.recipe:
+        parser.error("--graph-approvals requires --recipe")
     if args.threads < 1 or not re.fullmatch("[ACGT]+", args.telomere.upper()):
         parser.error("Supply positive threads and a DNA telomere motif")
     args.outdir.parent.mkdir(parents=True, exist_ok=True)

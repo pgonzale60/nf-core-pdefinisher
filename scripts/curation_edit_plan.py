@@ -1,9 +1,15 @@
 """Normalize graph and BAM observations into a reference-bound curation decision plan."""
 
 import csv
+import hashlib
 import json
+import re
 
+from approved_hifi_patches import reverse_complement
 from package_reviewed_assembly import read_fasta, sha256
+
+MIN_ANCHOR_BP = 30
+READ_TAG = re.compile(r"(?:reads|read-anchor):(\d+)$")
 
 
 def interval(lengths, record, start, end, side=None):
@@ -155,7 +161,94 @@ def review_reason(candidate):
     return "bam_edit_requires_review"
 
 
-def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, output, nuclear_chromosomes=None):
+def read_closure_approvals(path, reference_digest, graph_digest, recipe_digest):
+    """Load per-locus closure approvals bound to the reference, primary graph, and reviewed recipe."""
+    document = json.loads(path.read_text())
+    expected = {"reference_sha256": reference_digest, "graph_sha256": graph_digest, "recipe_sha256": recipe_digest}
+    if document.get("version") != 1 or any(document.get(key) != value for key, value in expected.items()):
+        raise ValueError("Graph closure approvals do not match the curated reference, primary graph, "
+                         "reviewed recipe, or approval format")
+    approvals = {}
+    for entry in document["closures"]:
+        end_id = entry["end_id"]
+        if not end_id or end_id in approvals:
+            raise ValueError(f"Invalid or repeated graph closure approval: {end_id!r}")
+        approvals[end_id] = entry
+    return approvals
+
+
+def occurrences(sequence, query):
+    positions, pos = [], sequence.find(query)
+    while pos >= 0:
+        positions.append(pos)
+        pos = sequence.find(query, pos + 1)
+    return positions
+
+
+def judge_closure(entry, candidate, reference_records, reviewed_records):
+    """Return (state, reason) for one approved end closure; only read-backed, distinguishing joins qualify."""
+    evidence = candidate["evidence"]
+    record, side = entry["record"], entry["side"]
+    alignment = next((a for a in evidence["reference_alignments"] if (a["record"], a["side"]) == (record, side)), None)
+    if alignment is None or alignment["strand"] != entry["strand"]:
+        return "withheld", "end_or_orientation_not_among_reference_alignments"
+    chosen = next((c for c in evidence["candidate_ends"] if c["port"] == entry["port"]), None)
+    if chosen is None:
+        return "withheld", "approved_port_not_a_candidate"
+    if any(tag.startswith("partial") for tag in chosen["evidence_tags"]):
+        return "withheld", "partial_walk_cannot_approve_join"
+    if not any((m := READ_TAG.match(tag)) and int(m.group(1)) > 0 for tag in chosen["evidence_tags"]):
+        return "withheld", "family_only_match_cannot_approve_join"
+    molecules = set(entry.get("molecule_ids", []))
+    competitors = {m for c in evidence["candidate_ends"] if c is not chosen for m in c["reported_molecule_ids"]}
+    if not molecules or not molecules <= set(chosen["reported_molecule_ids"]) or not molecules - competitors:
+        return "withheld", "approved_molecules_do_not_distinguish_port"
+    reference = reference_records[record].upper()
+    bp = entry["inward_anchor"]["bp"]
+    if not MIN_ANCHOR_BP <= bp <= len(reference):
+        return "withheld", "inward_anchor_length_invalid"
+    outer = reference[:bp] if side == "5p" else reverse_complement(reference[-bp:])
+    if "N" in outer or entry["inward_anchor"]["sha256"] != sha256_text(outer):
+        return "withheld", "inward_anchor_differs_from_reference"
+    final = reviewed_records.get(record, "").upper()
+    hits = occurrences(final, outer if side == "5p" else reverse_complement(outer))
+    if len(hits) != 1:
+        return "withheld", "inward_anchor_not_unique_in_accepted_assembly"
+    extension = hits[0] if side == "5p" else len(final) - hits[0] - bp
+    if extension <= 0:
+        return "withheld", "closure_absent_from_accepted_assembly"
+    return "accepted", "approved_closure_anchor_located"
+
+
+def closure_end(entry):
+    return entry["record"], entry["side"]
+
+
+def sha256_text(text):
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+def approve_closures(approvals, candidates, reference_records, reviewed_records):
+    """Judge each approval against its graph proposal; return per-proposal outcomes and an audit list."""
+    by_end = {c["id"]: c for c in candidates if c["source"] == "graph" and c["kind"] == "graph_end_candidate"}
+    outcomes, audit = {}, []
+    for end_id, entry in sorted(approvals.items()):
+        candidate = by_end.get(f"graph:{end_id}")
+        if candidate is None:
+            state, reason = "withheld", "unknown_graph_end"
+        elif reviewed_records is None:
+            state, reason = "withheld", "requires_reviewed_recipe"
+        else:
+            state, reason = judge_closure(entry, candidate, reference_records, reviewed_records)
+        audit.append({"end_id": end_id, "record": entry["record"], "side": entry["side"], "port": entry["port"],
+                      "status": state, "reason": reason})
+        if candidate is not None:
+            outcomes[candidate["id"]] = (state, reason, entry)
+    return outcomes, audit
+
+
+def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, output, nuclear_chromosomes=None,
+           closure_approvals=None, graph_sha256=None):
     """Choose the reference or an explicit replay and record every candidate's disposition."""
     reference_records = dict(read_fasta(reference))
     lengths = {name: len(seq) for name, seq in reference_records.items()}
@@ -184,9 +277,25 @@ def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, outp
         candidates.append(accepted)
         selected = reviewed
 
+    outcomes, audit = {}, []
+    if closure_approvals:
+        if not reviewed:
+            raise ValueError("Graph closure approvals require a reviewed recipe")
+        approvals = read_closure_approvals(closure_approvals, reference_digest, graph_sha256, sha256(reviewed_recipe))
+        outcomes, audit = approve_closures(approvals, candidates, reference_records, reviewed_records)
+    closed = [t for c in candidates if c["id"] in outcomes and outcomes[c["id"]][0] == "accepted"
+              for t in c["targets"] if (t["record"], t.get("side")) == closure_end(outcomes[c["id"]][2])]
     decisions = []
     for candidate in sorted(candidates, key=lambda item: item["id"]):
-        if candidate is accepted:
+        if candidate["id"] in outcomes:
+            state, reason, entry = outcomes[candidate["id"]]
+            targets = [t for t in candidate["targets"] if (t["record"], t.get("side")) == closure_end(entry)]
+            candidate = {**candidate, "targets": targets if state == "accepted" else candidate["targets"],
+                         "approval": {key: entry[key] for key in ("record", "side", "strand", "port", "inward_anchor",
+                                                                 "molecule_ids") if key in entry}}
+        elif candidate["source"] == "bam" and any(overlaps(a, b) for a in candidate["targets"] for b in closed):
+            state, reason = "superseded", "superseded_by_approved_graph_closure"
+        elif candidate is accepted:
             state, reason = "accepted", "checksum_verified_reviewed_recipe"
         elif not candidate["targets"]:
             state, reason = "unplaced", "no_curated_reference_interval"
@@ -198,6 +307,7 @@ def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, outp
     output.write_text(json.dumps({
         "version": 1, "coordinate_system": "curated FASTA, zero-based half-open",
         "reference_sha256": reference_digest, "delivery_sha256": sha256(selected) if accepted else reference_digest,
-        "accepted_proposal": accepted["id"] if accepted else None, "proposals": decisions,
+        "accepted_proposal": accepted["id"] if accepted else None,
+        "graph_closure_approvals": audit, "proposals": decisions,
     }, sort_keys=True, indent=2) + "\n")
     return selected

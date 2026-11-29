@@ -86,6 +86,26 @@ The graph route publishes mitochondrial records such as `scaffold_MT` to `mitoch
 
 To collect both sources of proposals for the same sample, supply `assembly_name` and a BAM aligned to the input curated FASTA on the graph row. The BAM resolvers run before surgery and contribute their blueprint and manifests to `curation_edit_plan.json`. The plan records curated-reference coordinates, competing graph placements, and the decision for each proposal. Optional motif discovery uses the same input FASTA and BAM coordinates.
 
+### Approve graph closures per chromosome end
+
+With a `graph_recipe`, set the samplesheet column `graph_approvals` to approve individual chromosome-end closures in `evidence/graph_end_proposals.tsv` and `evidence/curation_edit_plan.json`. Each entry names the graph `end_id`, the curated `record`, `side` and `strand` from the reference alignment, the chosen `port`, the supporting `molecule_ids`, and the oriented inward anchor (the first `bp` bases from the chromosome end inward, with their SHA-256). The file is bound to the SHA-256 of the curated reference, the primary GFA, and the recipe.
+
+```json
+{
+  "version": 1,
+  "reference_sha256": "<curated reference SHA-256>",
+  "graph_sha256": "<primary GFA SHA-256>",
+  "recipe_sha256": "<recipe SHA-256>",
+  "closures": [{
+    "end_id": "S:5p", "record": "I", "side": "5p", "strand": "+", "port": "u+",
+    "molecule_ids": ["read1"],
+    "inward_anchor": { "bp": 100, "sha256": "<SHA-256 of the oriented anchor>" }
+  }]
+}
+```
+
+An approval is accepted only if the chosen port carries `reads:` or `read-anchor:` support and no `partial` tag, the approved molecules are reported for that port and not for a competing port, the anchor matches the reference, and the anchor occurs once in the accepted assembly with sequence beyond it. Partial walks and family-only matches cannot approve a join. Other outcomes are recorded as `withheld` with a reason, and all competing candidates stay in the proposal. An accepted closure supersedes BAM-derived edits overlapping that end. Independently approved HiFi gap patches still need their own anchors to locate the gap in the accepted assembly. The sequence of a closure comes from the reviewed recipe, so the approval checks the accepted assembly but does not add sequence.
+
 ### Approve HiFi gap patches
 
 Review `evidence/hifi_gap_patches.json` and the sequence payloads in `evidence/hifi_patch_sequences.fasta`. On the next run, set the samplesheet column `hifi_patch_approvals` to a JSON file containing the curated reference checksum and the IDs and sequence checksums you approve. Copy these values from the gap-patch report. Run with `-resume` to reuse the BAM resolver tasks.
