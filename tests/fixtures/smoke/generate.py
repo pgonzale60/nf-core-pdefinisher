@@ -14,6 +14,7 @@ def main():
         name: "GCCTAA" * 20 + "".join(rng.choices("ACGT", k=32000)) + "TTAGGC" * 20
         for name in ("I", "II", "III")
     }
+    sequences["scaffold_MT"] = "".join(rng.choices("ACGT", k=12000))
     with (directory / "synthetic.fasta").open("w") as fasta:
         for name, seq in sequences.items():
             fasta.write(f">{name}\n")
