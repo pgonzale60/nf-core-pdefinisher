@@ -17,6 +17,8 @@ from pde_generate_agp import (
     AGPBlock,
     assign_chromosome_pde_segments,
     expose_n_run_gaps,
+    expose_n_runs_in_agp_lines,
+    find_unmatched_n_runs,
     merge_curated_pde_segments,
     revcomp,
     strip_terminal_gaps,
@@ -357,34 +359,69 @@ class TestCurationAGPGenerator(unittest.TestCase):
                 AGPBlock("W", "other", 2, "+", "AC"),
                 AGPBlock("W", "CARD-1_rdna_cassette", len(cassette), orientation, oriented),
             ]
-            out = expose_n_run_gaps(blocks, pool, set())
+            consumed = set()
+            out = expose_n_run_gaps(blocks, pool, {}, consumed)
             self.assertEqual([b.type for b in out], ["W", "W", "N", "W"])
             self.assertEqual(out[2].length, 100)
             self.assertIn("rdna", out[2].component_id)
-            self.assertNotIn("CARD-1_rdna_cassette", pool)
+            self.assertEqual(consumed, {"CARD-1_rdna_cassette"})
             rebuilt = "".join(
                 "N" * b.length if b.type == "N" else (revcomp(pool[b.component_id]) if b.orientation == "-" else pool[b.component_id])
                 for b in out[1:]
             )
             self.assertEqual(rebuilt, oriented)
 
-    def test_satellite_scaffold_junction_is_tagged_only_for_flagged_extensions(self):
-        extension = "ACGTACGT" + "N" * 100 + "TTAGGC" * 5
-        pool = {"SUPER_1_3p_telo_ext": extension, "SUPER_1_5p_telo_ext": extension}
-        blocks = [
-            AGPBlock("W", "SUPER_1_3p_telo_ext", len(extension), "+", extension),
-            AGPBlock("W", "SUPER_1_5p_telo_ext", len(extension), "+", extension),
+    def test_only_the_tip_nearest_run_of_a_satellite_extension_is_the_junction(self):
+        junction, inner = "N" * 100, "N" * 23
+        # 5p: cap + junction + scaffold(with an internal run); 3p: scaffold(with an internal run) + junction + cap.
+        ext_5p = "TTAGGC" * 5 + junction + "ACGTACGT" + inner + "GGATCC"
+        ext_3p = "GGATCC" + inner + "ACGTACGT" + junction + "TTAGGC" * 5
+        pool = {"S_5p_telo_ext": ext_5p, "S_3p_telo_ext": ext_3p, "S_other_ext": ext_3p}
+        blocks = [AGPBlock("W", cid, len(pool[cid]), "+", pool[cid]) for cid in pool]
+        out = expose_n_run_gaps(blocks, pool, {"S_5p_telo_ext": "5p", "S_3p_telo_ext": "3p"}, set())
+        gaps = [(b.length, "satscaf_gap" in b.component_id) for b in out if b.type == "N"]
+        # 5p ext, 3p ext, then the unflagged extension (no satellite junction at all)
+        self.assertEqual(gaps, [(100, True), (23, False), (23, False), (100, True), (23, False), (100, False)])
+
+    def test_component_shared_by_two_blocks_is_split_in_both_without_losing_sequence(self):
+        seq = "ACGT" + "N" * 50 + "TTAA"
+        pool = {"shared": seq}
+        consumed = set()
+        for _ in range(2):
+            out = expose_n_run_gaps([AGPBlock("W", "shared", len(seq), "+", seq)], pool, {}, consumed)
+            self.assertEqual([b.type for b in out], ["W", "N", "W"])
+            self.assertEqual(pool[out[0].component_id] + "N" * 50 + pool[out[2].component_id], seq)
+
+    def test_unplaced_scaffold_rows_are_split_and_the_invariant_check_passes(self):
+        scaffold = "ACGT" * 5 + "N" * 30 + "GGCC" * 5
+        pool = {"scaff1": scaffold, "clean": "ACGT"}
+        lines = [
+            f"scaff1\t1\t{len(scaffold)}\t1\tW\tscaff1\t1\t{len(scaffold)}\t+",
+            "clean\t1\t4\t1\tW\tclean\t1\t4\t+",
         ]
-        out = expose_n_run_gaps(blocks, pool, {"SUPER_1_3p_telo_ext"})
-        self.assertEqual([b.type for b in out], ["W", "N", "W", "W", "N", "W"])
-        self.assertIn("satscaf_gap", out[1].component_id)
-        self.assertNotIn("satscaf_gap", out[4].component_id)
-        self.assertEqual(pool[out[0].component_id] + "N" * 100 + pool[out[2].component_id], extension)
+        self.assertEqual(len(find_unmatched_n_runs(lines, pool)), 1)
+        consumed = set()
+        out = expose_n_runs_in_agp_lines(lines, pool, consumed)
+        for cid in consumed:
+            pool.pop(cid)
+        self.assertEqual(find_unmatched_n_runs(out, pool), [])
+        self.assertEqual([line.split("\t")[4] for line in out if line.startswith("scaff1")], ["W", "N", "W"])
+        self.assertIn("clean\t1\t4\t1\tW\tclean\t1\t4\t+", out)
+        gap = next(line for line in out if "\tN\t" in line).split("\t")
+        self.assertEqual((gap[1], gap[2], gap[5], gap[6]), ("21", "50", "30", "scaffold"))
+
+    def test_invariant_check_flags_consecutive_gap_rows(self):
+        lines = [
+            "I\t1\t4\t1\tW\ta\t1\t4\t+",
+            "I\t5\t104\t2\tN\t100\tscaffold\tyes\tpaired-ends",
+            "I\t105\t124\t3\tN\t20\tscaffold\tyes\tpaired-ends",
+        ]
+        self.assertEqual(len(find_unmatched_n_runs(lines, {"a": "ACGT"})), 1)
 
     def test_every_n_run_in_any_w_block_becomes_a_gap_row(self):
         baseline = "ACGT" * 5 + "N" * 200 + "GGCC" * 5 + "n" * 23 + "TTAA"
         pool = {"SUPER_5_0_100": baseline}
-        out = expose_n_run_gaps([AGPBlock("W", "SUPER_5_0_100", len(baseline), "+", baseline)], pool, set())
+        out = expose_n_run_gaps([AGPBlock("W", "SUPER_5_0_100", len(baseline), "+", baseline)], pool, {}, set())
         self.assertEqual([b.type for b in out], ["W", "N", "W", "N", "W"])
         self.assertEqual([b.length for b in out if b.type == "N"], [200, 23])
         self.assertTrue(all("rdna" not in b.component_id and "satscaf" not in b.component_id for b in out if b.type == "N"))
@@ -399,7 +436,7 @@ class TestCurationAGPGenerator(unittest.TestCase):
             AGPBlock("N", "gap", 200, None, "N" * 200),
             AGPBlock("W", "b", 7, "+", "NNNACGT"),
         ]
-        out = expose_n_run_gaps(blocks, pool, set())
+        out = expose_n_run_gaps(blocks, pool, {}, set())
         self.assertEqual([b.type for b in out], ["W", "N", "W"])
         self.assertEqual(out[1].length, 203)
 
