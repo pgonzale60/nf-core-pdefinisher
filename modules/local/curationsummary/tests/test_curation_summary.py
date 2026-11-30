@@ -239,6 +239,21 @@ class TestCurationSummary(unittest.TestCase):
         self.assertEqual(rows["graph_only"][headers.index("evidence_route")], "graph")
         self.assertIn("`graph_only`", generate_markdown_report("TEST_COHORT", agg, samples))
 
+    def test_satellite_scaffold_junctions_reported_apart_from_baseline_gaps(self):
+        cap5, cap3, core = "GCCTAA" * 20, "TTAGGC" * 20, "ACGT" * 50
+        sequence = cap5 + core + "N" * 100 + core + cap3
+        start = len(cap5 + core) + 1
+        agp = {"I": [
+            {"type": "W", "start": 1, "end": start - 1},
+            {"type": "N", "start": start, "end": start + 99, "gap_type": "telomere", "linkage": "yes", "evidence": "proximity_ligation"},
+            {"type": "W", "start": start + 100, "end": len(sequence)},
+        ]}
+        assessment = assess_final_assembly({"I": sequence}, agp, {"I"}, "TTAGGC", 3, {("I", "5p"): {"germline_edit": True}, ("I", "3p"): {"germline_edit": True}})
+        record = parse_assessment_record("S", assessment)
+        self.assertEqual((record["satellite_scaffold_gaps"], record["remaining_non_rdna_gaps"], record["remaining_gaps"]), (1, 0, 1))
+        self.assertFalse(record["is_gapless_non_rdna"])
+        self.assertIn("satellite_scaffold_gaps", generate_tsv_table([record]).splitlines()[0].split("\t"))
+
 
 if __name__ == "__main__":
     unittest.main()
