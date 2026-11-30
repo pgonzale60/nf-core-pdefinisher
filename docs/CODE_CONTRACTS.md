@@ -350,12 +350,14 @@
 | `assign_chromosome_pde_segments` | `function` | `L220-L501` | `def assign_chromosome_pde_segments(chrom, blocks, input_segs_by_chr, red_repeats_by_chr)` | Assigns PDE segment classifications (putative_core / putative_GRS) and repeat |
 | `merge_curated_pde_segments` | `function` | `L504-L525` | `def merge_curated_pde_segments(raw_intervals, total_len)` | Sorts, resolves, and merges contiguous GRS/Core segments, filling novel/uncovered regions with putative_core. |
 | `load_fasta` | `function` | `L528-L551` | `def load_fasta(fasta_path)` | Loads a FASTA file (plain or gzipped) into a dictionary of {name: seq}. |
-| `_expose_internal_gaps` | `function` | `L562-L598` | `def _expose_internal_gaps(blocks, components_pool, selected, tag)` | Split each selected W block at its internal N runs so every run is an explicit AGP gap row |
-| `expose_rdna_placeholder_gaps` | `function` | `L601-L606` | `def expose_rdna_placeholder_gaps(blocks, components_pool)` | Make each rDNA cassette placeholder an explicit AGP gap (repeat/yes/unspecified), the anchored |
-| `expose_satellite_scaffold_gaps` | `function` | `L609-L614` | `def expose_satellite_scaffold_gaps(blocks, components_pool, satellite_components)` | Make the 100 bp N junction inside each satellite-scaffolded telomere extension an explicit |
-| `revcomp` | `function` | `L617-L619` | `def revcomp(seq)` | — |
-| `parse_tsv_manifest` | `function` | `L622-L639` | `def parse_tsv_manifest(tsv_path)` | Parses a TSV manifest with headers into a list of dicts. |
-| `main` | `function` | `L642-L1678` | `def main()` | — |
+| `expose_n_run_gaps` | `function` | `L566-L627` | `def expose_n_run_gaps(blocks, components_pool, satellite_components, consumed)` | Split every W block at its internal N runs so each run is an explicit AGP gap row, and merge |
+| `blocks_to_agp_lines` | `function` | `L630-L653` | `def blocks_to_agp_lines(obj, blocks)` | AGP rows for one object's ordered blocks; gap provenance follows the gap block's kind tag. |
+| `expose_n_runs_in_agp_lines` | `function` | `L656-L692` | `def expose_n_runs_in_agp_lines(agp_lines, components_pool, consumed)` | Split the objects written straight to AGP lines (unplaced and severed scaffolds: one whole-component |
+| `shift_intervals_for_trims` | `function` | `L695-L705` | `def shift_intervals_for_trims(intervals, trims)` | Re-express (object, start, end, label) intervals on objects whose terminal Ns were removed. |
+| `find_unmatched_n_runs` | `function` | `L708-L728` | `def find_unmatched_n_runs(agp_lines, components_pool)` | Violations of the AGP/FASTA gap invariant: an N run inside a W row (no gap row for it), or two |
+| `revcomp` | `function` | `L731-L733` | `def revcomp(seq)` | — |
+| `parse_tsv_manifest` | `function` | `L736-L753` | `def parse_tsv_manifest(tsv_path)` | Parses a TSV manifest with headers into a list of dicts. |
+| `main` | `function` | `L756-L1787` | `def main()` | — |
 
 ### `modules/local/curationevaluator/resources/usr/bin/pde_evaluate_curation.py`
 
