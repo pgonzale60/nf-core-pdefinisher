@@ -26,6 +26,14 @@ nextflow_pipeline {
                 { assert new File("$outputDir/curated_assembly/synthetic.validated.agp").length() > 0 },
                 { assert new File("$outputDir/curated_assembly/synthetic.components.fasta").length() > 0 },
                 {
+                    def nuclear = new File("$outputDir/curated_assembly/synthetic.curated.fasta")
+                    def haplotigs = new File("$outputDir/curated_assembly/synthetic.haplotigs.fasta")
+                    def mitochondria = new File("$outputDir/mitochondrial_assembly/synthetic.mitochondrial.fasta")
+                    assert mitochondria.text.startsWith('>scaffold_MT\n')
+                    assert !nuclear.text.contains('>scaffold_MT')
+                    assert !haplotigs.text.contains('>scaffold_MT')
+                },
+                {
                     def report = new groovy.json.JsonSlurper().parse(
                         new File("$outputDir/curation_summary/cohort.curation_summary.json")
                     )

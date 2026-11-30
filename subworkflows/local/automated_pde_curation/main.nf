@@ -287,6 +287,7 @@ workflow AUTOMATED_PDE_CURATION {
     curated_agp                = ch_assembly_delivery.map { meta, _input, _fasta, agp -> tuple(meta, agp) }
     curated_fasta              = ch_assembly_delivery.map { meta, _input, fasta, _agp -> tuple(meta, fasta) }
     components_fasta           = ASSEMBLY_SURGERY.out.components_fasta
+    mitochondrial_fasta        = ASSEMBLY_SURGERY.out.mitochondrial_fasta
     segregated_fastas          = ASSEMBLY_SURGERY.out.segregated_fastas
     curation_audit             = ASSEMBLY_SURGERY.out.audit
     curated_pde_segments       = ASSEMBLY_SURGERY.out.curated_pde_segments
