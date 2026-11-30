@@ -2,8 +2,9 @@ process GFAPDEFINISHER {
     tag "$meta.id"
     label 'process_low'
 
-    // The installed graph tool can change independently of the executable path.
-    cache false
+    // Packaged runtime: gfapdefinisher, Python 3.11, minimap2 2.30 and seqkit 2.10.0. See the
+    // gfapdefinisher repository's docs/RELEASE.md for the source commit and build recipe.
+    container 'ghcr.io/pgonzale60/gfapdefinisher@sha256:9e5b0fd7b59861559160d974c9df4e0d9227df6d500526fd95c47667d943beb9'
 
     input:
     tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),
