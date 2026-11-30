@@ -554,37 +554,59 @@ def load_fasta(fasta_path):
 SATELLITE_SCAFFOLD_STATUS = "RESOLVED_BY_SATELLITE_SCAFFOLD"
 RDNA_GAP_TAG = "rdna_gap"
 SATELLITE_GAP_TAG = "satscaf_gap"
+N_RUN_GAP_TAG = "nrun_gap"
 # AGP (gap type, linkage, evidence) per gap kind; the type is what survives asm-format normalisation.
 RDNA_GAP_AGP = ("repeat", "yes", "unspecified")
 SATELLITE_GAP_AGP = ("telomere", "yes", "unspecified")
+OTHER_GAP_AGP = ("scaffold", "yes", "paired-ends")
+# The scaffolder's note for a satellite-scaffolded end states the junction size; a gapless end has none.
+SATELLITE_JUNCTION_NOTE = re.compile(r"\d+ bp scaffolding gap")
 
 
-def _expose_internal_gaps(blocks, components_pool, selected, tag):
+def expose_n_run_gaps(blocks, components_pool, satellite_components, consumed):
     """
-    Split each selected W block at its internal N runs so every run is an explicit AGP gap row
-    whose component id carries `tag`. Without the split the run is invisible in the AGP and
-    indistinguishable from any other N run.
+    Split every W block at its internal N runs so each run is an explicit AGP gap row, and merge
+    adjacent N rows, making AGP gap rows and N runs in the final FASTA one-to-one.
+
+    The gap row's component id carries its kind, which picks the AGP provenance:
+    rDNA cassette placeholders -> repeat/yes/unspecified (credited by the evaluator),
+    the satellite-scaffold junction -> telomere/yes/unspecified, any other N run -> scaffold/yes/paired-ends.
+    `satellite_components` maps a telomere-extension component id to its end ("5p"/"3p"); the junction
+    is the run nearest the chromosome tip (first run at 5p, last at 3p), so other N runs inside the
+    scaffolded sequence keep the ordinary kind.
+
+    Split components are not deleted here (a component id may be shared by several blocks); their ids
+    are added to `consumed` for the caller to drop once every block has been split.
     """
     out = []
     for b in blocks:
-        forward = components_pool.get(b.component_id, "") if b.type == "W" and b.component_id and selected(b.component_id) else ""
-        runs = list(re.finditer("N+", forward.upper()))
+        forward = components_pool.get(b.component_id, "") if b.type == "W" and b.component_id else ""
+        runs = list(re.finditer("[Nn]+", forward))
         if not runs:
             out.append(b)
             continue
+        junction = None
+        if b.component_id in satellite_components:
+            junction = 0 if satellite_components[b.component_id] == "5p" else len(runs) - 1
+        tags = [
+            RDNA_GAP_TAG if "rdna_cassette" in b.component_id
+            else SATELLITE_GAP_TAG if index == junction
+            else N_RUN_GAP_TAG
+            for index in range(len(runs))
+        ]
         pieces, pos = [], 0
-        for run in runs:
+        for run, tag in zip(runs, tags):
             if pos < run.start():
-                pieces.append(("W", forward[pos:run.start()]))
-            pieces.append(("N", forward[run.start():run.end()]))
+                pieces.append(("W", forward[pos:run.start()], None))
+            pieces.append(("N", forward[run.start():run.end()], tag))
             pos = run.end()
         if pos < len(forward):
-            pieces.append(("W", forward[pos:]))
+            pieces.append(("W", forward[pos:], None))
         if b.orientation == "-":
             pieces.reverse()
-        del components_pool[b.component_id]
+        consumed.add(b.component_id)
         n_w = n_gap = 0
-        for kind, seq in pieces:
+        for kind, seq, tag in pieces:
             if kind == "N":
                 n_gap += 1
                 out.append(AGPBlock(type="N", component_id=f"{b.component_id}_{tag}{n_gap}", length=len(seq),
@@ -595,23 +617,115 @@ def _expose_internal_gaps(blocks, components_pool, selected, tag):
                 components_pool[cid] = seq
                 out.append(AGPBlock(type="W", component_id=cid, length=len(seq), orientation=b.orientation,
                                     source_seq=revcomp(seq) if b.orientation == "-" else seq))
+    merged = []
+    for b in out:
+        if b.type == "N" and merged and merged[-1].type == "N":
+            prev = merged[-1]
+            merged[-1] = prev._replace(length=prev.length + b.length, source_seq=prev.source_seq + b.source_seq)
+        else:
+            merged.append(b)
+    return merged
+
+
+def blocks_to_agp_lines(obj, blocks):
+    """AGP rows for one object's ordered blocks; gap provenance follows the gap block's kind tag."""
+    lines, curr_pos, part = [], 1, 1
+    for b in blocks:
+        if b.length <= 0:
+            sys.stderr.write(f"WARNING: Dropping zero/negative length block {b.component_id}: {b.length}\n")
+            continue
+        beg, end = curr_pos, curr_pos + b.length - 1
+        if b.type == "W":
+            lines.append(f"{obj}\t{beg}\t{end}\t{part}\tW\t{b.component_id}\t1\t{b.length}\t{b.orientation}")
+        else:
+            cid = str(b.component_id or "")
+            if SATELLITE_GAP_TAG in cid:
+                gap_type, gap_linkage, gap_evidence = SATELLITE_GAP_AGP
+            elif N_RUN_GAP_TAG in cid:
+                gap_type, gap_linkage, gap_evidence = OTHER_GAP_AGP
+            elif "rdna" in cid.lower():
+                gap_type, gap_linkage, gap_evidence = RDNA_GAP_AGP
+            else:
+                gap_type, gap_linkage, gap_evidence = OTHER_GAP_AGP
+            lines.append(f"{obj}\t{beg}\t{end}\t{part}\tN\t{b.length}\t{gap_type}\t{gap_linkage}\t{gap_evidence}")
+        curr_pos = end + 1
+        part += 1
+    return lines
+
+
+def expose_n_runs_in_agp_lines(agp_lines, components_pool, consumed):
+    """
+    Split the objects written straight to AGP lines (unplaced and severed scaffolds: one whole-component
+    forward W row each) at their N runs, and strip terminal Ns as is done for chromosomes so no object
+    begins or ends with a gap. Objects of any other shape are left as they are; find_unmatched_n_runs
+    then reports them.
+
+    Returns (agp_lines, trims) where trims maps each rewritten object to (leading_bp_removed,
+    original_length, new_length) so the caller can move its coordinate-bearing records.
+    """
+    rows_by_obj = defaultdict(list)
+    for line in agp_lines:
+        rows_by_obj[line.split("\t")[0]].append(line)
+    rebuilt, trims = {}, {}
+    for obj, lines in rows_by_obj.items():
+        rows = [line.split("\t") for line in lines]
+        if len(rows) != 1:
+            continue
+        row = rows[0]
+        seq = components_pool.get(row[5], "") if len(row) >= 9 else ""
+        if row[4:5] != ["W"] or row[6] != "1" or row[8] != "+" or int(row[7]) != len(seq):
+            continue
+        if "N" not in seq and "n" not in seq:
+            continue
+        split = expose_n_run_gaps([AGPBlock("W", row[5], len(seq), "+", seq)], components_pool, {}, consumed)
+        split, _ = strip_terminal_gaps(split, components_pool)
+        rebuilt[obj] = blocks_to_agp_lines(obj, split)
+        trims[obj] = (len(seq) - len(seq.lstrip("Nn")), len(seq), sum(b.length for b in split))
+    out, emitted = [], set()
+    for line in agp_lines:
+        obj = line.split("\t")[0]
+        if obj not in rebuilt:
+            out.append(line)
+        elif obj not in emitted:
+            emitted.add(obj)
+            out.extend(rebuilt[obj])
+    return out, trims
+
+
+def shift_intervals_for_trims(intervals, trims):
+    """Re-express (object, start, end, label) intervals on objects whose terminal Ns were removed."""
+    out = []
+    for obj, start, end, label in intervals:
+        if obj in trims:
+            lead, _, new_len = trims[obj]
+            start, end = max(0, start - lead), min(new_len, end - lead)
+            if end <= start:
+                continue
+        out.append((obj, start, end, label))
     return out
 
 
-def expose_rdna_placeholder_gaps(blocks, components_pool):
+def find_unmatched_n_runs(agp_lines, components_pool):
     """
-    Make each rDNA cassette placeholder an explicit AGP gap (repeat/yes/unspecified), the anchored
-    rDNA gaps that the final-assembly evaluator credits.
+    Violations of the AGP/FASTA gap invariant: an N run inside a W row (no gap row for it), or two
+    consecutive gap rows (one FASTA run, two rows). Empty when AGP gap rows and N runs are 1:1.
     """
-    return _expose_internal_gaps(blocks, components_pool, lambda cid: "rdna_cassette" in cid, RDNA_GAP_TAG)
-
-
-def expose_satellite_scaffold_gaps(blocks, components_pool, satellite_components):
-    """
-    Make the 100 bp N junction inside each satellite-scaffolded telomere extension an explicit
-    AGP gap (telomere/yes/unspecified), so it is tracked apart from baseline gaps and rDNA placeholders.
-    """
-    return _expose_internal_gaps(blocks, components_pool, satellite_components.__contains__, SATELLITE_GAP_TAG)
+    problems, previous_was_gap = [], {}
+    for line in agp_lines:
+        parts = line.split("\t")
+        if len(parts) < 9:
+            continue
+        obj = parts[0]
+        if parts[4] == "W":
+            seq = components_pool.get(parts[5], "")[safe_int(parts[6]) - 1:safe_int(parts[7])]
+            if "N" in seq or "n" in seq:
+                problems.append(f"{obj} part {parts[3]}: W component {parts[5]} contains an N run")
+            previous_was_gap[obj] = False
+        elif parts[4] in ("N", "U"):
+            if previous_was_gap.get(obj):
+                problems.append(f"{obj} part {parts[3]}: consecutive gap rows")
+            previous_was_gap[obj] = True
+    return problems
 
 
 def revcomp(seq):
@@ -748,7 +862,8 @@ def main():
             rdna_by_card[(c, cid)] = r
 
     components_pool = {}  # component_id -> seq
-    satellite_scaffold_components = set()  # telomere-extension component ids carrying a satellite-scaffold N junction
+    satellite_scaffold_components = {}  # telomere-extension component id -> end ("5p"/"3p") carrying a satellite-scaffold N junction
+    consumed_components = set()  # component ids replaced by their N-run pieces
 
     # Index Engine D Trans-Chromosomal Links:
     trans_by_src = defaultdict(list)
@@ -875,8 +990,8 @@ def main():
                 if ext_seq:
                     comp_id = f"{chrom}_5p_telo_ext"
                     components_pool[comp_id] = ext_seq
-                    if status == SATELLITE_SCAFFOLD_STATUS:
-                        satellite_scaffold_components.add(comp_id)
+                    if status == SATELLITE_SCAFFOLD_STATUS and SATELLITE_JUNCTION_NOTE.search(w_5p.get("notes", "") or ""):
+                        satellite_scaffold_components[comp_id] = "5p"
                     edits.append({
                         "type": "TELO_5P",
                         "start": 0, "end": 0,
@@ -992,8 +1107,8 @@ def main():
                 if ext_seq:
                     comp_id = f"{chrom}_3p_telo_ext"
                     components_pool[comp_id] = ext_seq
-                    if status == SATELLITE_SCAFFOLD_STATUS:
-                        satellite_scaffold_components.add(comp_id)
+                    if status == SATELLITE_SCAFFOLD_STATUS and SATELLITE_JUNCTION_NOTE.search(w_3p.get("notes", "") or ""):
+                        satellite_scaffold_components[comp_id] = "3p"
                     edits.append({
                         "type": "TELO_3P",
                         "start": chrom_len, "end": chrom_len,
@@ -1418,37 +1533,14 @@ def main():
                 "orig_start": 0, "orig_end": chrom_len,
                 "delta_bp": -trimmed_bp
             })
-        blocks = expose_rdna_placeholder_gaps(blocks, components_pool)
-        blocks = expose_satellite_scaffold_gaps(blocks, components_pool, satellite_scaffold_components)
+        blocks = expose_n_run_gaps(blocks, components_pool, satellite_scaffold_components, consumed_components)
 
         # Emit AGP Lines for Chromosome (Stateless Accumulator)
         chr_curated_segs_raw, chr_curated_repeats_raw = assign_chromosome_pde_segments(
             chrom, blocks, input_segs_by_chr, red_repeats_by_chr
         )
-        curr_pos = 1
-        valid_part = 1
-        for b in blocks:
-            if b.length <= 0:
-                sys.stderr.write(f"WARNING: Dropping zero/negative length block {b.component_id}: {b.length}\n")
-                continue
-            beg = curr_pos
-            end = curr_pos + b.length - 1
-            if b.type == "W":
-                agp_lines.append(f"{chrom}\t{beg}\t{end}\t{valid_part}\tW\t{b.component_id}\t1\t{b.length}\t{b.orientation}")
-            else:
-                cid = str(b.component_id or "")
-                if "rdna" in cid.lower():
-                    gap_type, gap_linkage, gap_evidence = RDNA_GAP_AGP
-                elif SATELLITE_GAP_TAG in cid:
-                    gap_type, gap_linkage, gap_evidence = SATELLITE_GAP_AGP
-                else:
-                    gap_type, gap_linkage, gap_evidence = "scaffold", "yes", "paired-ends"
-                agp_lines.append(f"{chrom}\t{beg}\t{end}\t{valid_part}\tN\t{b.length}\t{gap_type}\t{gap_linkage}\t{gap_evidence}")
-
-            curr_pos = end + 1
-            valid_part += 1
-
-        total_chr_len = curr_pos - 1
+        agp_lines.extend(blocks_to_agp_lines(chrom, blocks))
+        total_chr_len = sum(b.length for b in blocks if b.length > 0)
         for s, e, cls in merge_curated_pde_segments(chr_curated_segs_raw, total_chr_len):
             curated_segments.append((chrom, s, e, cls))
         for s, e, lbl in merge_curated_repeats(chr_curated_repeats_raw):
@@ -1581,6 +1673,23 @@ def main():
                     "action": "SEVER_TO_UNPLACED", "edit_type": "UNPLACED_SCAFFOLD_CREATION",
                     "orig_start": 0, "orig_end": clen, "delta_bp": tlen
                 })
+
+    # Every N run of every object must be exactly one AGP gap row; drop the components it replaced.
+    agp_lines, unplaced_trims = expose_n_runs_in_agp_lines(agp_lines, components_pool, consumed_components)
+    curated_segments = shift_intervals_for_trims(curated_segments, unplaced_trims)
+    curated_repeats = shift_intervals_for_trims(curated_repeats, unplaced_trims)
+    for obj, (lead, old_len, new_len) in unplaced_trims.items():
+        if new_len != old_len:
+            audit_rows.append({
+                "sample": args.sample, "chrom": obj, "card_id": f"TRIM-{obj}",
+                "action": "TRIM_TERMINAL_GAP", "edit_type": "TRIM_TERMINAL_GAP",
+                "orig_start": 0, "orig_end": old_len, "delta_bp": new_len - old_len
+            })
+    for cid in consumed_components:
+        components_pool.pop(cid, None)
+    unmatched = find_unmatched_n_runs(agp_lines, components_pool)
+    if unmatched:
+        raise SystemExit(f"ERROR: AGP gap rows and N runs are not 1:1 ({len(unmatched)} violations):\n" + "\n".join(unmatched[:20]))
 
     # 4. Write Output AGP
     with open(agp_path, "w") as f:
