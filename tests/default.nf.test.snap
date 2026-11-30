@@ -1,0 +1,12 @@
+{
+    "-profile test": {
+        "content": [
+            "ASMFORMATQC:\n  agp-tpf-utils: 1.3.4\nBARRNAP:\n  barrnap: 0.9\nBGZIPFASTA:\n  bgzip: 1.24\n  samtools: 1.20\nCURATIONAGPGENERATOR:\n  python: 3.10.4\nCURATIONEVALUATOR:\n  python: 3.10.4\nCURATIONSUMMARY:\n  python: 3.10.4\nCURATIONSYNTHESIS:\n  python: 3.10.4\nDELFIES:\n  delfies: 0.11.0\nEXTRACTGAPEVIDENCE:\n  pysam: 0.23.3\n  python: 3.10.4\nEXTRACTRDNAREADS:\n  samtools: 1.20\nEXTRACTTELOMERICREADS:\n  bbmap: 39.08\n  samtools: 1.21\nFILTERCHROMOSOMES:\n  seqkit: 2.10.0\nGFASTATSGAPS:\n  gfastats: v1.3.6\nHIFIASM:\n  hifiasm: 0.25.0-r726\n  samtools: 1.23\nIDENTIFYPUTATIVEGRS:\n  python: 3.10\nMINIMAP2_ALIGN:\n  minimap2: 2.30-r1287\nMOSDEPTH:\n  gzip: 1.14\n  mosdepth: 0.3.14\nMOSDEPTHCLASS:\n  gzip: 1.14\n  mosdepth: 0.3.14\nMOSDEPTHQUANTIZE:\n  gzip: 1.14\n  mosdepth: 0.3.14\nRAGTAG_AGPCHECK:\n  ragtag: v2.1.0\nRDNACASSETTERESOLVER:\n  python: 3.10.4\nRED:\n  red: 2018.09.10\nSEGMENTQUANTIZED:\n  python: 3.10\nSNIFFLES:\n  sniffles: 2.8.0\nSOFTCLIPENDS:\n  pysam: 0.23.3\n  python: 3.10.14\nTARGETEDGAPASSEMBLY:\n  abpoa: 1.5.7\n  hifiasm: 0.24.0\n  mindthegap: 2.3.0\nTELOCLIP_EXTRACT:\n  samtools: 1.21\n  teloclip: teloclip, version 0.4.0\nTELOMEREWALKER:\n  abpoa: 1.5.7\n  python: 3.10.4\nTELOMERICJUNCTIONPROFILER:\n  python: 3.10.22\n  vsearch: v2.29.4_linux_x86_64\nTRANSCHROMOSOMALLINKRESOLVER:\n  python: 3.10.4"
+        ],
+        "timestamp": "2026-11-30T05:59:12.556234",
+        "meta": {
+            "nf-test": "0.9.4",
+            "nextflow": "26.04.3"
+        }
+    }
+}

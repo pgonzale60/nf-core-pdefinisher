@@ -225,12 +225,21 @@ def samplesheetToList(String samplesheet_file, String _schema_path = null) {
         if (telo)   meta.telomere_repeat = telo
         if (species)       meta.species = species
         if (assembly_name) meta.assembly_name = assembly_name
-        def graph_inputs = graphInputs(header, cols)
+        def graph_inputs = graphInputs(header, cols).collectEntries { key, value ->
+            [(key): samplesheetPath(value, ss)]
+        }
         if (graph_inputs) meta.graph_inputs = graph_inputs
 
-        records << [ meta, assembly, bam ?: null, bai ]
+        records << [ meta, samplesheetPath(assembly, ss), samplesheetPath(bam, ss), samplesheetPath(bai, ss) ]
     }
     return records
+}
+
+def samplesheetPath(value, samplesheet) {
+    if (!value) return null
+    def path = file(value)
+    if (value.startsWith('/') || value.contains('://') || path.exists()) return path
+    return samplesheet.toAbsolutePath().parent.resolve(value)
 }
 
 def graphInputs(List header, List columns) {
@@ -348,7 +357,7 @@ def validateInputParameters(boolean allow_graph) {
                             validation_errors.add("${label}: 'raw_ont_paf' requires 'raw_gfa' on the same row.")
                         }
                         graph.each { key, value ->
-                            def artifact = file(value)
+                            def artifact = samplesheetPath(value, ss_file)
                             if (!artifact.exists() || (key == 'end_archive' ? !artifact.isDirectory() : !artifact.isFile())) {
                                 validation_errors.add("${label}: invalid '${key}' path: ${value}")
                             }
@@ -364,7 +373,7 @@ def validateInputParameters(boolean allow_graph) {
                         if (!fa_path) {
                             validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): 'assembly' column is empty.")
                         } else {
-                            def f = file(fa_path)
+                            def f = samplesheetPath(fa_path, ss_file)
                             if (!f.exists()) {
                                 validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): assembly file does not exist: ${fa_path}")
                             } else if (f.isEmpty()) {
@@ -377,7 +386,7 @@ def validateInputParameters(boolean allow_graph) {
                         if (!bam_path) {
                             validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): 'bam' column is empty.")
                         } else {
-                            def f = file(bam_path)
+                            def f = samplesheetPath(bam_path, ss_file)
                             if (!f.exists()) {
                                 validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): BAM file does not exist: ${bam_path}")
                             } else if (f.isEmpty()) {
@@ -385,13 +394,13 @@ def validateInputParameters(boolean allow_graph) {
                             } else {
                                 def bai_path = bai_idx >= 0 && bai_idx < cols.size() && cols[bai_idx] ? cols[bai_idx] : null
                                 if (bai_path) {
-                                    def b = file(bai_path)
+                                    def b = samplesheetPath(bai_path, ss_file)
                                     if (!b.exists()) {
                                         validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): BAI file does not exist: ${bai_path}")
                                     }
                                 } else {
-                                    def default_bai = file("${bam_path}.bai")
-                                    def default_csi = file("${bam_path}.csi")
+                                    def default_bai = file("${f}.bai")
+                                    def default_csi = file("${f}.csi")
                                     if (!default_bai.exists() && !default_csi.exists()) {
                                         validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): Neither ${bam_path}.bai nor ${bam_path}.csi index found.")
                                     }
