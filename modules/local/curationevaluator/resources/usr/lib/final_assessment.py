@@ -18,7 +18,7 @@ flank it on both sides. Length and proximity to an rDNA tract are never consulte
 import re
 
 MITOCHONDRIAL_IDS = {"chrmt", "chrm", "mt", "scaffold_mt", "mitochondrion", "mitochondria"}
-# asm-format rewrites the generator's "unspecified" evidence to "proximity_ligation" on 100 bp gaps.
+# asm-format (no flag to prevent it) turns every N gap into U/proximity_ligation but keeps the gap type, so type + linkage identify rDNA.
 RDNA_GAP_EVIDENCE = ("unspecified", "proximity_ligation")
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
 
