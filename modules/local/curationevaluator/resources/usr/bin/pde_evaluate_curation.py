@@ -742,7 +742,8 @@ def main():
     rdna_gaps_count = assessment["supported_rdna_gaps"]
     non_rdna_gaps = assessment["unsupported_nuclear_gaps"]
     remaining_non_rdna_gaps = len(non_rdna_gaps)
-    is_gapless_non_rdna = (remaining_non_rdna_gaps == 0)
+    satellite_scaffold_gaps = assessment["satellite_scaffold_gaps"]
+    is_gapless_non_rdna = (remaining_non_rdna_gaps == 0 and not satellite_scaffold_gaps)
     nuclear_gap_count = len(assessment["gaps"]["nuclear"])
     outside_nuclear_gaps = len(assessment["gaps"]["mitochondrial"]) + len(assessment["gaps"]["unplaced"])
     end_counts = assessment["end_counts"]
@@ -857,6 +858,7 @@ def main():
             "remaining_gaps": remaining_gap_count,
             "rdna_gaps": rdna_gaps_count,
             "remaining_non_rdna_gaps": remaining_non_rdna_gaps,
+            "satellite_scaffold_gaps": len(satellite_scaffold_gaps),
             "is_gapless_non_rdna": is_gapless_non_rdna,
             "nuclear_gaps": nuclear_gap_count,
             "gaps_outside_nuclear_scope": outside_nuclear_gaps,
@@ -864,6 +866,9 @@ def main():
             "unplaced_records_count": len(assessment["unplaced_records"]),
             "unsupported_nuclear_gap_loci": [
                 {k: g[k] for k in ("object", "start", "end", "length", "basis")} for g in non_rdna_gaps
+            ],
+            "satellite_scaffold_gap_loci": [
+                {k: g[k] for k in ("object", "start", "end", "length", "basis")} for g in satellite_scaffold_gaps
             ],
             "gaps_excised_count": len(excised_gaps),
             "gaps_patched_count": len(patched_gaps),
@@ -976,7 +981,7 @@ def main():
         f.write(
             f"* **Gaps**: **{remaining_gap_count} remaining** in total, down from {pre_total_gaps} baseline gaps "
             f"({len(patched_gaps)} patched, {len(excised_gaps)} artifact excised). "
-            f"Nuclear chromosomes: {remaining_non_rdna_gaps} not credited, {rdna_gaps_count} anchored rDNA array placeholder(s); "
+            f"Nuclear chromosomes: {remaining_non_rdna_gaps} not credited, {len(satellite_scaffold_gaps)} satellite-scaffold junction(s), {rdna_gaps_count} anchored rDNA array placeholder(s); "
             f"mitochondrial and unplaced records: {outside_nuclear_gaps}.\n"
         )
         pre_mb = pre_total_bp / 1e6

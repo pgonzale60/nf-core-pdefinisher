@@ -551,17 +551,24 @@ def load_fasta(fasta_path):
     return seqs
 
 
-def expose_rdna_placeholder_gaps(blocks, components_pool):
+SATELLITE_SCAFFOLD_STATUS = "RESOLVED_BY_SATELLITE_SCAFFOLD"
+RDNA_GAP_TAG = "rdna_gap"
+SATELLITE_GAP_TAG = "satscaf_gap"
+# AGP (gap type, linkage, evidence) per gap kind; the type is what survives asm-format normalisation.
+RDNA_GAP_AGP = ("repeat", "yes", "unspecified")
+SATELLITE_GAP_AGP = ("telomere", "yes", "unspecified")
+
+
+def _expose_internal_gaps(blocks, components_pool, selected, tag):
     """
-    Split each rDNA cassette W block at its internal N runs so every placeholder is an explicit
-    AGP gap row. The N rows carry an rDNA component id, which makes them the anchored rDNA
-    gaps (repeat/yes/unspecified) that the final-assembly evaluator credits; without the split the
-    placeholder is invisible in the AGP and indistinguishable from any other N run.
+    Split each selected W block at its internal N runs so every run is an explicit AGP gap row
+    whose component id carries `tag`. Without the split the run is invisible in the AGP and
+    indistinguishable from any other N run.
     """
     out = []
     for b in blocks:
-        forward = components_pool.get(b.component_id, "") if b.type == "W" and b.component_id else ""
-        runs = list(re.finditer("N+", forward.upper())) if "rdna_cassette" in (b.component_id or "") else []
+        forward = components_pool.get(b.component_id, "") if b.type == "W" and b.component_id and selected(b.component_id) else ""
+        runs = list(re.finditer("N+", forward.upper()))
         if not runs:
             out.append(b)
             continue
@@ -580,7 +587,7 @@ def expose_rdna_placeholder_gaps(blocks, components_pool):
         for kind, seq in pieces:
             if kind == "N":
                 n_gap += 1
-                out.append(AGPBlock(type="N", component_id=f"{b.component_id}_rdna_gap{n_gap}", length=len(seq),
+                out.append(AGPBlock(type="N", component_id=f"{b.component_id}_{tag}{n_gap}", length=len(seq),
                                     orientation=None, source_seq="N" * len(seq)))
             else:
                 n_w += 1
@@ -589,6 +596,22 @@ def expose_rdna_placeholder_gaps(blocks, components_pool):
                 out.append(AGPBlock(type="W", component_id=cid, length=len(seq), orientation=b.orientation,
                                     source_seq=revcomp(seq) if b.orientation == "-" else seq))
     return out
+
+
+def expose_rdna_placeholder_gaps(blocks, components_pool):
+    """
+    Make each rDNA cassette placeholder an explicit AGP gap (repeat/yes/unspecified), the anchored
+    rDNA gaps that the final-assembly evaluator credits.
+    """
+    return _expose_internal_gaps(blocks, components_pool, lambda cid: "rdna_cassette" in cid, RDNA_GAP_TAG)
+
+
+def expose_satellite_scaffold_gaps(blocks, components_pool, satellite_components):
+    """
+    Make the 100 bp N junction inside each satellite-scaffolded telomere extension an explicit
+    AGP gap (telomere/yes/unspecified), so it is tracked apart from baseline gaps and rDNA placeholders.
+    """
+    return _expose_internal_gaps(blocks, components_pool, satellite_components.__contains__, SATELLITE_GAP_TAG)
 
 
 def revcomp(seq):
@@ -725,6 +748,7 @@ def main():
             rdna_by_card[(c, cid)] = r
 
     components_pool = {}  # component_id -> seq
+    satellite_scaffold_components = set()  # telomere-extension component ids carrying a satellite-scaffold N junction
 
     # Index Engine D Trans-Chromosomal Links:
     trans_by_src = defaultdict(list)
@@ -851,6 +875,8 @@ def main():
                 if ext_seq:
                     comp_id = f"{chrom}_5p_telo_ext"
                     components_pool[comp_id] = ext_seq
+                    if status == SATELLITE_SCAFFOLD_STATUS:
+                        satellite_scaffold_components.add(comp_id)
                     edits.append({
                         "type": "TELO_5P",
                         "start": 0, "end": 0,
@@ -966,6 +992,8 @@ def main():
                 if ext_seq:
                     comp_id = f"{chrom}_3p_telo_ext"
                     components_pool[comp_id] = ext_seq
+                    if status == SATELLITE_SCAFFOLD_STATUS:
+                        satellite_scaffold_components.add(comp_id)
                     edits.append({
                         "type": "TELO_3P",
                         "start": chrom_len, "end": chrom_len,
@@ -1391,6 +1419,7 @@ def main():
                 "delta_bp": -trimmed_bp
             })
         blocks = expose_rdna_placeholder_gaps(blocks, components_pool)
+        blocks = expose_satellite_scaffold_gaps(blocks, components_pool, satellite_scaffold_components)
 
         # Emit AGP Lines for Chromosome (Stateless Accumulator)
         chr_curated_segs_raw, chr_curated_repeats_raw = assign_chromosome_pde_segments(
@@ -1407,9 +1436,14 @@ def main():
             if b.type == "W":
                 agp_lines.append(f"{chrom}\t{beg}\t{end}\t{valid_part}\tW\t{b.component_id}\t1\t{b.length}\t{b.orientation}")
             else:
-                gap_type = "repeat" if (b.component_id and "rdna" in str(b.component_id).lower()) else "scaffold"
-                gap_evidence = "unspecified" if gap_type == "repeat" else "paired-ends"
-                agp_lines.append(f"{chrom}\t{beg}\t{end}\t{valid_part}\tN\t{b.length}\t{gap_type}\tyes\t{gap_evidence}")
+                cid = str(b.component_id or "")
+                if "rdna" in cid.lower():
+                    gap_type, gap_linkage, gap_evidence = RDNA_GAP_AGP
+                elif SATELLITE_GAP_TAG in cid:
+                    gap_type, gap_linkage, gap_evidence = SATELLITE_GAP_AGP
+                else:
+                    gap_type, gap_linkage, gap_evidence = "scaffold", "yes", "paired-ends"
+                agp_lines.append(f"{chrom}\t{beg}\t{end}\t{valid_part}\tN\t{b.length}\t{gap_type}\t{gap_linkage}\t{gap_evidence}")
 
             curr_pos = end + 1
             valid_part += 1

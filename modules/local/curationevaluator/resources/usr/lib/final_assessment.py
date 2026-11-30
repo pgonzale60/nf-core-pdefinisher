@@ -9,17 +9,22 @@ End states, from the final sequence and explicit evidence only:
   somatic_boundary   explicit somatic-boundary call with breaksite or junction evidence
   unresolved         anything else; a telomeric soft clip alone never decides an end
 
-A nuclear gap is credited only when its AGP row carries the rDNA array provenance
+A nuclear gap is credited as an rDNA placeholder only when its AGP row carries the rDNA array provenance
 (gap type "repeat", linkage "yes", evidence "unspecified", or "proximity_ligation" once
 asm-format --qc-overlaps in ASMFORMATQC has normalized it) and sequence components
 flank it on both sides. Length and proximity to an rDNA tract are never consulted.
+
+A satellite-scaffold junction (gap type "telomere", linkage "yes", same flank rule) is tracked in its own
+bucket: it is neither an rDNA placeholder nor an unsupported baseline gap, but it is still a gap, so a
+chromosome carrying one is not a finished germline T2T.
 """
 
 import re
 
 MITOCHONDRIAL_IDS = {"chrmt", "chrm", "mt", "scaffold_mt", "mitochondrion", "mitochondria"}
-# asm-format (no flag to prevent it) turns every N gap into U/proximity_ligation but keeps the gap type, so type + linkage identify rDNA.
+# asm-format (no flag to prevent it) turns every N gap into U/proximity_ligation but keeps the gap type, so type + linkage identify the kind.
 RDNA_GAP_EVIDENCE = ("unspecified", "proximity_ligation")
+SATELLITE_GAP_TYPE = "telomere"
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
 
 
@@ -85,7 +90,7 @@ def _gap_calls(sequence, agp_rows):
     for run in re.finditer(r"N+", sequence.upper()):
         start, end = run.start() + 1, run.end()
         index = by_span.get((start, end))
-        call = {"start": start, "end": end, "length": end - start + 1, "supported_rdna": False, "basis": "no AGP gap row"}
+        call = {"start": start, "end": end, "length": end - start + 1, "kind": "other", "basis": "no AGP gap row"}
         if index is not None:
             row = agp_rows[index]
             provenance = (row["gap_type"], row["linkage"], row["evidence"])
@@ -95,8 +100,14 @@ def _gap_calls(sequence, agp_rows):
                 and agp_rows[index - 1]["type"] == "W" and agp_rows[index + 1]["type"] == "W"
             )
             if provenance[:2] == ("repeat", "yes") and provenance[2] in RDNA_GAP_EVIDENCE:
+                kind = "rdna"
+            elif provenance[:2] == (SATELLITE_GAP_TYPE, "yes") and provenance[2] in RDNA_GAP_EVIDENCE:
+                kind = "satellite_scaffold"
+            else:
+                kind = "other"
+            if kind != "other":
                 if flanked:
-                    call["supported_rdna"] = True
+                    call["kind"] = kind
                 else:
                     call["basis"] += " (not anchored on both sides)"
         calls.append(call)
@@ -150,7 +161,9 @@ def assess_final_assembly(sequences, agp, chromosomes, motif, min_repeats, end_e
             for call in _gap_calls(sequences[name], agp.get(name, [])):
                 gaps[group].append({"object": name, **call})
 
-    unsupported = [gap for gap in gaps["nuclear"] if not gap["supported_rdna"]]
+    rdna = [gap for gap in gaps["nuclear"] if gap["kind"] == "rdna"]
+    satellite = [gap for gap in gaps["nuclear"] if gap["kind"] == "satellite_scaffold"]
+    unsupported = [gap for gap in gaps["nuclear"] if gap["kind"] == "other"]
     counts = {state: sum(1 for end in ends if end["state"] == state)
               for state in ("germline_cap", "somatic_boundary", "unresolved")}
     end_caps_complete = bool(ends) and counts["unresolved"] == 0
@@ -163,9 +176,10 @@ def assess_final_assembly(sequences, agp, chromosomes, motif, min_repeats, end_e
         "end_counts": counts,
         "end_caps_complete": end_caps_complete,
         "gaps": gaps,
-        "supported_rdna_gaps": len(gaps["nuclear"]) - len(unsupported),
+        "supported_rdna_gaps": len(rdna),
+        "satellite_scaffold_gaps": satellite,
         "unsupported_nuclear_gaps": unsupported,
-        "finished_germline_t2t": bool(ends) and counts["germline_cap"] == len(ends) and not unsupported,
+        "finished_germline_t2t": bool(ends) and counts["germline_cap"] == len(ends) and not unsupported and not satellite,
     }
 
 

@@ -350,10 +350,12 @@
 | `assign_chromosome_pde_segments` | `function` | `L220-L501` | `def assign_chromosome_pde_segments(chrom, blocks, input_segs_by_chr, red_repeats_by_chr)` | Assigns PDE segment classifications (putative_core / putative_GRS) and repeat |
 | `merge_curated_pde_segments` | `function` | `L504-L525` | `def merge_curated_pde_segments(raw_intervals, total_len)` | Sorts, resolves, and merges contiguous GRS/Core segments, filling novel/uncovered regions with putative_core. |
 | `load_fasta` | `function` | `L528-L551` | `def load_fasta(fasta_path)` | Loads a FASTA file (plain or gzipped) into a dictionary of {name: seq}. |
-| `expose_rdna_placeholder_gaps` | `function` | `L554-L591` | `def expose_rdna_placeholder_gaps(blocks, components_pool)` | Split each rDNA cassette W block at its internal N runs so every placeholder is an explicit |
-| `revcomp` | `function` | `L594-L596` | `def revcomp(seq)` | — |
-| `parse_tsv_manifest` | `function` | `L599-L616` | `def parse_tsv_manifest(tsv_path)` | Parses a TSV manifest with headers into a list of dicts. |
-| `main` | `function` | `L619-L1644` | `def main()` | — |
+| `_expose_internal_gaps` | `function` | `L562-L598` | `def _expose_internal_gaps(blocks, components_pool, selected, tag)` | Split each selected W block at its internal N runs so every run is an explicit AGP gap row |
+| `expose_rdna_placeholder_gaps` | `function` | `L601-L606` | `def expose_rdna_placeholder_gaps(blocks, components_pool)` | Make each rDNA cassette placeholder an explicit AGP gap (repeat/yes/unspecified), the anchored |
+| `expose_satellite_scaffold_gaps` | `function` | `L609-L614` | `def expose_satellite_scaffold_gaps(blocks, components_pool, satellite_components)` | Make the 100 bp N junction inside each satellite-scaffolded telomere extension an explicit |
+| `revcomp` | `function` | `L617-L619` | `def revcomp(seq)` | — |
+| `parse_tsv_manifest` | `function` | `L622-L639` | `def parse_tsv_manifest(tsv_path)` | Parses a TSV manifest with headers into a list of dicts. |
+| `main` | `function` | `L642-L1678` | `def main()` | — |
 
 ### `modules/local/curationevaluator/resources/usr/bin/pde_evaluate_curation.py`
 
@@ -372,20 +374,20 @@
 | `classify_unresolved_gap` | `function` | `L358-L440` | `def classify_unresolved_gap(g_man=None, span_reads=0, n_unitigs=0, d_5p=25.0, d_3p=25.0)` | Classifies the concrete algorithmic stopping condition for an unresolved gap. |
 | `boundary_coord` | `function` | `L443-L451` | `def boundary_coord(card)` | Somatic boundary coordinate recorded on an action card; 0 when absent. |
 | `render_telomere_unitig_table` | `function` | `L455-L488` | `def render_telomere_unitig_table(f, telomere_unitig_inventory)` | Render markdown table and diagnostic summary for all independently assembled telomeric unitigs. |
-| `main` | `function` | `L491-L1606` | `def main()` | — |
+| `main` | `function` | `L491-L1611` | `def main()` | — |
 
 ### `modules/local/curationevaluator/resources/usr/lib/final_assessment.py`
 
 | Symbol | Kind | Lines | Signature | Summary |
 | :--- | :--- | :--- | :--- | :--- |
-| `terminal_repeats` | `function` | `L26-L46` | `def terminal_repeats(sequence, motif, side, max_tip_gap=25)` | Count canonical telomere repeat bp in the terminal tract, bridging small indels/variants. |
-| `end_tract_bp` | `function` | `L49-L52` | `def end_tract_bp(sequence, motif, side)` | Oriented terminal tract for a forward-strand motif: the 5' end carries its reverse complement. |
-| `read_agp` | `function` | `L55-L70` | `def read_agp(path)` | Return {object: [row, ...]} in file order. Rows are 1-based inclusive as written in the AGP. |
-| `partition_records` | `function` | `L73-L78` | `def partition_records(names, chromosomes)` | Split FASTA record IDs into nuclear chromosomes, mitochondrial records and unplaced scaffolds. |
-| `_gap_calls` | `function` | `L81-L103` | `def _gap_calls(sequence, agp_rows)` | Classify each N run of one sequence against the AGP rows that describe it. |
-| `classify_end` | `function` | `L106-L122` | `def classify_end(tract_present, evidence)` | Return (state, basis) for one chromosome end. `evidence` carries explicit calls only: |
-| `assess_final_assembly` | `function` | `L125-L169` | `def assess_final_assembly(sequences, agp, chromosomes, motif, min_repeats, end_evidence=None, chromosome_order=None)` | Assess final sequences against their AGP. |
-| `end_tsv_lines` | `function` | `L175-L178` | `def end_tsv_lines(assessment)` | — |
+| `terminal_repeats` | `function` | `L31-L51` | `def terminal_repeats(sequence, motif, side, max_tip_gap=25)` | Count canonical telomere repeat bp in the terminal tract, bridging small indels/variants. |
+| `end_tract_bp` | `function` | `L54-L57` | `def end_tract_bp(sequence, motif, side)` | Oriented terminal tract for a forward-strand motif: the 5' end carries its reverse complement. |
+| `read_agp` | `function` | `L60-L75` | `def read_agp(path)` | Return {object: [row, ...]} in file order. Rows are 1-based inclusive as written in the AGP. |
+| `partition_records` | `function` | `L78-L83` | `def partition_records(names, chromosomes)` | Split FASTA record IDs into nuclear chromosomes, mitochondrial records and unplaced scaffolds. |
+| `_gap_calls` | `function` | `L86-L114` | `def _gap_calls(sequence, agp_rows)` | Classify each N run of one sequence against the AGP rows that describe it. |
+| `classify_end` | `function` | `L117-L133` | `def classify_end(tract_present, evidence)` | Return (state, basis) for one chromosome end. `evidence` carries explicit calls only: |
+| `assess_final_assembly` | `function` | `L136-L183` | `def assess_final_assembly(sequences, agp, chromosomes, motif, min_repeats, end_evidence=None, chromosome_order=None)` | Assess final sequences against their AGP. |
+| `end_tsv_lines` | `function` | `L189-L192` | `def end_tsv_lines(assessment)` | — |
 
 ### `modules/local/curationsummary/resources/usr/bin/pde_curation_summary.py`
 
@@ -395,18 +397,18 @@
 | `parse_args` | `function` | `L36-L73` | `def parse_args()` | — |
 | `load_scorecard` | `function` | `L76-L86` | `def load_scorecard(filepath)` | Load and validate a single sample curation scorecard JSON file. |
 | `classify_tier` | `function` | `L89-L112` | `def classify_tier(sample_data)` | Classify sample into an executive curation status tier. End-cap completeness and the |
-| `parse_sample_record` | `function` | `L115-L269` | `def parse_sample_record(sc)` | Extract and normalise metrics from a single sample scorecard. |
-| `sample_from_assessment_path` | `function` | `L289-L291` | `def sample_from_assessment_path(path)` | — |
-| `assessment_final_state` | `function` | `L294-L322` | `def assessment_final_state(assessment)` | Final-state fields shared with the delivery's final_assembly_assessment.json (nuclear scope only for ends/rDNA). |
-| `parse_assessment_record` | `function` | `L325-L332` | `def parse_assessment_record(sample, assessment)` | Cohort row for a graph-delivered sample: final state from the assessment, BAM metrics unavailable. |
-| `_n` | `function` | `L335-L337` | `def _n(value, spec='')` | Format a possibly-unavailable number. |
-| `_tot` | `function` | `L340-L342` | `def _tot(samples, key)` | Sum a metric over the samples that report it; unavailable (None) values are skipped. |
-| `compute_cohort_aggregates` | `function` | `L345-L498` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
-| `generate_markdown_report` | `function` | `L501-L751` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
-| `generate_tsv_table` | `function` | `L754-L855` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
-| `load_validation` | `function` | `L858-L867` | `def load_validation(filepath)` | Load a single sample curation validation JSON file. |
-| `render_validation_summary_section` | `function` | `L870-L909` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
-| `main` | `function` | `L912-L983` | `def main()` | — |
+| `parse_sample_record` | `function` | `L115-L271` | `def parse_sample_record(sc)` | Extract and normalise metrics from a single sample scorecard. |
+| `sample_from_assessment_path` | `function` | `L291-L293` | `def sample_from_assessment_path(path)` | — |
+| `assessment_final_state` | `function` | `L296-L326` | `def assessment_final_state(assessment)` | Final-state fields shared with the delivery's final_assembly_assessment.json (nuclear scope only for ends/rDNA). |
+| `parse_assessment_record` | `function` | `L329-L336` | `def parse_assessment_record(sample, assessment)` | Cohort row for a graph-delivered sample: final state from the assessment, BAM metrics unavailable. |
+| `_n` | `function` | `L339-L341` | `def _n(value, spec='')` | Format a possibly-unavailable number. |
+| `_tot` | `function` | `L344-L346` | `def _tot(samples, key)` | Sum a metric over the samples that report it; unavailable (None) values are skipped. |
+| `compute_cohort_aggregates` | `function` | `L349-L502` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
+| `generate_markdown_report` | `function` | `L505-L755` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
+| `generate_tsv_table` | `function` | `L758-L860` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
+| `load_validation` | `function` | `L863-L872` | `def load_validation(filepath)` | Load a single sample curation validation JSON file. |
+| `render_validation_summary_section` | `function` | `L875-L914` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
+| `main` | `function` | `L917-L988` | `def main()` | — |
 
 ### `modules/local/curationsynthesis/resources/usr/bin/pde_curation_synthesis.py`
 

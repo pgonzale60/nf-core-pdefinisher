@@ -17,6 +17,7 @@ from pde_generate_agp import (
     AGPBlock,
     assign_chromosome_pde_segments,
     expose_rdna_placeholder_gaps,
+    expose_satellite_scaffold_gaps,
     merge_curated_pde_segments,
     revcomp,
     strip_terminal_gaps,
@@ -367,6 +368,21 @@ class TestCurationAGPGenerator(unittest.TestCase):
                 for b in out[1:]
             )
             self.assertEqual(rebuilt, oriented)
+
+    def test_satellite_scaffold_junction_becomes_explicit_gap_only_for_flagged_extensions(self):
+        extension = "ACGTACGT" + "N" * 100 + "TTAGGC" * 5
+        pool = {"SUPER_1_3p_telo_ext": extension, "SUPER_1_5p_telo_ext": extension}
+        blocks = [
+            AGPBlock("W", "SUPER_1_3p_telo_ext", len(extension), "+", extension),
+            AGPBlock("W", "SUPER_1_5p_telo_ext", len(extension), "+", extension),
+        ]
+        out = expose_satellite_scaffold_gaps(blocks, pool, {"SUPER_1_3p_telo_ext"})
+        self.assertEqual([b.type for b in out], ["W", "N", "W", "W"])
+        self.assertEqual(out[1].length, 100)
+        self.assertIn("satscaf_gap", out[1].component_id)
+        self.assertNotIn("rdna", out[1].component_id)
+        self.assertIn("SUPER_1_5p_telo_ext", pool)  # unflagged extension is untouched
+        self.assertEqual("".join(pool[out[0].component_id]) + "N" * 100 + pool[out[2].component_id], extension)
 
     def test_scaffold_addition_retains_prior_status(self):
         """An integrated unplaced scaffold must retain its prior status from input segmentation."""

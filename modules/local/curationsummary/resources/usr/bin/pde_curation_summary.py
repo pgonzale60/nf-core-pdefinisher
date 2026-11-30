@@ -145,7 +145,8 @@ def parse_sample_record(sc):
     # Distinguish non-rDNA gaps from rDNA array sizing gaps (100 bp N placeholder)
     rdna_gaps = gap.get("rdna_gaps", 0)
     remaining_non_rdna = gap.get("remaining_non_rdna_gaps", 0)
-    is_gapless_non_rdna = gap.get("is_gapless_non_rdna", (remaining_non_rdna == 0))
+    satellite_scaffold = gap.get("satellite_scaffold_gaps", 0)
+    is_gapless_non_rdna = gap.get("is_gapless_non_rdna", (remaining_non_rdna == 0 and satellite_scaffold == 0))
 
     # Size deltas: overall delta vs non-rDNA delta
     total_delta = deltas.get("length_delta_bp", recon.get("measured_delta_bp", 0))
@@ -202,6 +203,7 @@ def parse_sample_record(sc):
         "remaining_gaps": remaining_gaps,
         "rdna_gaps": rdna_gaps,
         "remaining_non_rdna_gaps": remaining_non_rdna,
+        "satellite_scaffold_gaps": satellite_scaffold,
         "gaps_excised": gaps_excised,
         "gaps_patched": gaps_patched,
         "gaps_resolved": gaps_resolved,
@@ -300,6 +302,7 @@ def assessment_final_state(assessment):
     unresolved = [e for e in ends if e["state"] == "unresolved"]
     remaining_gaps = sum(len(group) for group in assessment["gaps"].values())
     remaining_non_rdna = len(assessment["unsupported_nuclear_gaps"])
+    satellite_scaffold = len(assessment.get("satellite_scaffold_gaps", []))
     return {
         "chromosomes_count": len(assessment["nuclear_chromosomes"]),
         "total_termini": total_termini,
@@ -315,8 +318,9 @@ def assessment_final_state(assessment):
         "remaining_gaps": remaining_gaps,
         "rdna_gaps": assessment["supported_rdna_gaps"],
         "remaining_non_rdna_gaps": remaining_non_rdna,
+        "satellite_scaffold_gaps": satellite_scaffold,
         "is_gapless": remaining_gaps == 0,
-        "is_gapless_non_rdna": remaining_non_rdna == 0,
+        "is_gapless_non_rdna": remaining_non_rdna == 0 and satellite_scaffold == 0,
         "nuclear_gaps": len(assessment["gaps"]["nuclear"]),
         "gaps_outside_nuclear_scope": len(assessment["gaps"]["mitochondrial"]) + len(assessment["gaps"]["unplaced"]),
     }
@@ -623,7 +627,7 @@ def generate_markdown_report(prefix, agg, samples_data):
         elif s["is_gapless_non_rdna"]:
             gapless_badge = f"Yes* ({s['rdna_gaps']} rDNA)"
         else:
-            gapless_badge = f"No ({s['remaining_non_rdna_gaps']})"
+            gapless_badge = f"No ({s['remaining_non_rdna_gaps']} + {s['satellite_scaffold_gaps']} sat-scaffold)" if s["satellite_scaffold_gaps"] else f"No ({s['remaining_non_rdna_gaps']})"
         finished_badge = "**Gold**" if s["is_finished_gold"] else ("Silver" if s["end_caps_complete"] or s["is_gapless_non_rdna"] else "No")
         uncapped_str = ", ".join(s["uncapped_ends"]) if s["uncapped_ends"] else "None"
         conserved_str = NA_MD if s["mathematically_conserved"] is None else ("Yes" if s["mathematically_conserved"] else "No")
@@ -670,19 +674,19 @@ def generate_markdown_report(prefix, agg, samples_data):
         md.append("All chromosome ends across the entire cohort carry an assigned cap.\n")
 
     # 5. Gap Resolution Ledger
-    remaining_gap_samples = [s for s in samples_data if s["remaining_non_rdna_gaps"] > 0]
+    remaining_gap_samples = [s for s in samples_data if s["remaining_non_rdna_gaps"] > 0 or s["satellite_scaffold_gaps"] > 0]
     if remaining_gap_samples:
         md.append("## Remaining Gaps Diagnostic\n")
         md.append(
-            "The following assemblies retain unresolved intra-chromosomal non-rDNA gaps:\n"
+            "The following assemblies retain non-rDNA gaps (baseline/unresolved gaps are counted apart from 100 bp satellite-scaffold junctions at telomere caps):\n"
         )
-        md.append("| Sample | Baseline Gaps | Patched | Excised | Remaining Non-rDNA | Remaining Total | Biological Context |")
-        md.append("| :--- | :---: | :---: | :---: | :---: | :---: | :--- |")
+        md.append("| Sample | Baseline Gaps | Patched | Excised | Remaining Non-rDNA | Satellite-Scaffold Junctions | Remaining Total | Biological Context |")
+        md.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |")
         for s in remaining_gap_samples:
             md.append(
                 f"| `{s['sample']}` | {_n(s['baseline_gaps'])} | {_n(s['gaps_patched'])} | {_n(s['gaps_excised'])} | "
-                f"**{s['remaining_non_rdna_gaps']}** | {s['remaining_gaps']} | "
-                f"Complex repetitive non-rDNA region / segmental duplication |"
+                f"**{s['remaining_non_rdna_gaps']}** | {s['satellite_scaffold_gaps']} | {s['remaining_gaps']} | "
+                f"Complex repetitive non-rDNA region / segmental duplication / satellite-scaffold telomere junction |"
             )
         md.append("")
         md.append("*Note: Assemblies where the only remaining gap is an expected 100 bp tandem rDNA array sizing gap are omitted from this diagnostic as non-rDNA regions are fully resolved.*\n")
@@ -773,6 +777,7 @@ def generate_tsv_table(samples_data):
         "remaining_gaps",
         "rdna_gaps",
         "remaining_non_rdna_gaps",
+        "satellite_scaffold_gaps",
         "gaps_resolved",
         "gaps_excised",
         "gaps_patched",
