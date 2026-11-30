@@ -378,14 +378,14 @@
 
 | Symbol | Kind | Lines | Signature | Summary |
 | :--- | :--- | :--- | :--- | :--- |
-| `terminal_repeats` | `function` | `L24-L44` | `def terminal_repeats(sequence, motif, side, max_tip_gap=25)` | Count canonical telomere repeat bp in the terminal tract, bridging small indels/variants. |
-| `end_tract_bp` | `function` | `L47-L50` | `def end_tract_bp(sequence, motif, side)` | Oriented terminal tract for a forward-strand motif: the 5' end carries its reverse complement. |
-| `read_agp` | `function` | `L53-L68` | `def read_agp(path)` | Return {object: [row, ...]} in file order. Rows are 1-based inclusive as written in the AGP. |
-| `partition_records` | `function` | `L71-L76` | `def partition_records(names, chromosomes)` | Split FASTA record IDs into nuclear chromosomes, mitochondrial records and unplaced scaffolds. |
-| `_gap_calls` | `function` | `L79-L101` | `def _gap_calls(sequence, agp_rows)` | Classify each N run of one sequence against the AGP rows that describe it. |
-| `classify_end` | `function` | `L104-L120` | `def classify_end(tract_present, evidence)` | Return (state, basis) for one chromosome end. `evidence` carries explicit calls only: |
-| `assess_final_assembly` | `function` | `L123-L167` | `def assess_final_assembly(sequences, agp, chromosomes, motif, min_repeats, end_evidence=None, chromosome_order=None)` | Assess final sequences against their AGP. |
-| `end_tsv_lines` | `function` | `L173-L176` | `def end_tsv_lines(assessment)` | — |
+| `terminal_repeats` | `function` | `L26-L46` | `def terminal_repeats(sequence, motif, side, max_tip_gap=25)` | Count canonical telomere repeat bp in the terminal tract, bridging small indels/variants. |
+| `end_tract_bp` | `function` | `L49-L52` | `def end_tract_bp(sequence, motif, side)` | Oriented terminal tract for a forward-strand motif: the 5' end carries its reverse complement. |
+| `read_agp` | `function` | `L55-L70` | `def read_agp(path)` | Return {object: [row, ...]} in file order. Rows are 1-based inclusive as written in the AGP. |
+| `partition_records` | `function` | `L73-L78` | `def partition_records(names, chromosomes)` | Split FASTA record IDs into nuclear chromosomes, mitochondrial records and unplaced scaffolds. |
+| `_gap_calls` | `function` | `L81-L103` | `def _gap_calls(sequence, agp_rows)` | Classify each N run of one sequence against the AGP rows that describe it. |
+| `classify_end` | `function` | `L106-L122` | `def classify_end(tract_present, evidence)` | Return (state, basis) for one chromosome end. `evidence` carries explicit calls only: |
+| `assess_final_assembly` | `function` | `L125-L169` | `def assess_final_assembly(sequences, agp, chromosomes, motif, min_repeats, end_evidence=None, chromosome_order=None)` | Assess final sequences against their AGP. |
+| `end_tsv_lines` | `function` | `L175-L178` | `def end_tsv_lines(assessment)` | — |
 
 ### `modules/local/curationsummary/resources/usr/bin/pde_curation_summary.py`
 
