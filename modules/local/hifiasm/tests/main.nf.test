@@ -22,7 +22,7 @@ nextflow_process {
                 """
                 input[0] = [
                     [ id : 'test'],
-                    file(params.modules_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
+                    file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
                     []
                 ]
                 input[1] = [
@@ -82,7 +82,7 @@ nextflow_process {
                     """
                     input[0] = [
                         [ id : 'test'],
-                        file(params.modules_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
+                        file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
                         []
                     ]
                     input[1] = [
@@ -117,7 +117,7 @@ nextflow_process {
                 """
                 input[0] = [
                     [ id : 'test'],
-                    file(params.modules_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
+                    file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
                     []
                 ]
                 input[1] = [
@@ -162,7 +162,7 @@ nextflow_process {
                     """
                     input[0] = Channel.of([
                         [ id: "test1" ],
-                        file(params.modules_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/10x/baUndUnlc1_S12_L002_R1_001.fastq.gz', checkIfExists: true)
+                        file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/10x/baUndUnlc1_S12_L002_R1_001.fastq.gz', checkIfExists: true)
                     ])
                     """
                 }
@@ -174,7 +174,7 @@ nextflow_process {
                     """
                     input[0] = Channel.of([
                         [ id: "test2" ],
-                        file(params.modules_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/10x/baUndUnlc1_S12_L002_R2_001.fastq.gz', checkIfExists: true)
+                        file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/10x/baUndUnlc1_S12_L002_R2_001.fastq.gz', checkIfExists: true)
                     ])
                     """
                 }
@@ -191,7 +191,7 @@ nextflow_process {
                 """
                 input[0] = [
                     [ id : 'test'],
-                    file(params.modules_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
+                    file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
                     []
                 ]
                 input[1] = [
@@ -250,12 +250,12 @@ nextflow_process {
                 """
                 input[0] = [
                     [ id : 'test'],
-                    file(params.modules_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
+                    file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
                     []
                 ]
                 input[1] = [
                     [ id : 'test' ],
-                    file(params.modules_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/hic-arima2/41741_2%237.sub.cram', checkIfExists: true),
+                    file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/hic-arima2/41741_2%237.sub.cram', checkIfExists: true),
                 ]
                 input[2] = [
                     [:],
@@ -312,7 +312,7 @@ nextflow_process {
                 """
                 input[0] = [
                     [ id : 'test'],
-                    file(params.modules_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
+                    file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/genomic_data/baUndUnlc1/pacbio/fasta/HiFi.reads.fasta', checkIfExists: true),
                     []
                 ]
                 input[1] = [
