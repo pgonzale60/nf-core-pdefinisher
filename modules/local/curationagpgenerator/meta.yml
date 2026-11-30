@@ -123,6 +123,16 @@ output:
           pattern: "*.curated.fasta"
           ontologies:
             - edam: "http://edamontology.org/format_1929" # FASTA
+  mitochondrial_fasta:
+    - - meta:
+          type: map
+          description: Sample metadata
+      - "*.mitochondrial.fasta":
+          type: file
+          description: Mitochondrial sequences segregated from the nuclear delivery
+          pattern: "*.mitochondrial.fasta"
+          ontologies:
+            - edam: "http://edamontology.org/format_1929" # FASTA
   segregated_fastas:
     - - meta:
           type: map

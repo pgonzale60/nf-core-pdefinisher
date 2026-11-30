@@ -72,6 +72,10 @@ output:
         FASTA of the components referenced by the curated AGP.
         Structure: [ val(meta), path(fasta) ]
       pattern: "*.components.fasta"
+  - mitochondrial_fasta:
+      type: file
+      description: Mitochondrial FASTA emitted when the assembly contains identified mitochondrial sequences
+      pattern: "*.mitochondrial.fasta"
   - segregated_fastas:
       type: file
       description: |

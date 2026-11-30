@@ -16,7 +16,8 @@ Uses the Stateless Block Accumulator pattern:
   2. ${sample}.components.fasta
   3. ${sample}.haplotigs.fasta
   4. ${sample}.purged_rdna.fasta
-  5. ${sample}.curation_audit.tsv
+  5. ${sample}.mitochondrial.fasta (when mitochondrial sequence is identified)
+  6. ${sample}.curation_audit.tsv
   (Optional: ${sample}.curated.fasta directly via --synthesize-fasta)
 """
 
@@ -808,6 +809,7 @@ def main():
     agp_path = os.path.join(args.outdir, f"{args.sample}.curated.agp")
     comp_path = os.path.join(args.outdir, f"{args.sample}.components.fasta")
     haplo_path = os.path.join(args.outdir, f"{args.sample}.haplotigs.fasta")
+    mito_path = os.path.join(args.outdir, f"{args.sample}.mitochondrial.fasta")
     purged_rdna_path = os.path.join(args.outdir, f"{args.sample}.purged_rdna.fasta")
     audit_path = os.path.join(args.sample and args.outdir, f"{args.sample}.curation_audit.tsv")
 
@@ -1440,6 +1442,7 @@ def main():
 
     # --- PROCESS UNPLACED SCAFFOLDS ---
     haplotigs = {}
+    mitochondrial = {}
     purged_rdna = {}
 
     for scaff in unplaced_names:
@@ -1470,7 +1473,7 @@ def main():
             or "MT" in scaff
             or "mitochondrion" in scaff.lower()
         ):
-            haplotigs[scaff] = scaff_seq
+            mitochondrial[scaff] = scaff_seq
             audit_rows.append({
                 "sample": args.sample, "chrom": scaff, "card_id": f"SCAFF-{scaff}",
                 "action": act, "edit_type": "PURGE_ORGANELLAR",
@@ -1568,6 +1571,14 @@ def main():
         print(f"[{args.sample}] Emitted haplotigs FASTA ({len(haplotigs)} records): {haplo_path}")
     else:
         open(haplo_path, "w").close()
+
+    if mitochondrial:
+        with open(mito_path, "w") as f:
+            for name, seq in mitochondrial.items():
+                f.write(f">{name}\n")
+                for i in range(0, len(seq), 80):
+                    f.write(seq[i:i+80] + "\n")
+        print(f"[{args.sample}] Emitted mitochondrial FASTA ({len(mitochondrial)} records): {mito_path}")
 
     if purged_rdna:
         with open(purged_rdna_path, "w") as f:

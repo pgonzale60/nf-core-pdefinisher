@@ -87,6 +87,10 @@ output:
         Synthesised FASTA of the curated assembly.
         Structure: [ val(meta), path(fasta) ]
       pattern: "*.curated.fasta"
+  - mitochondrial_fasta:
+      type: file
+      description: Mitochondrial FASTA emitted when the assembly contains identified mitochondrial sequences
+      pattern: "*.mitochondrial.fasta"
   - segregated_fastas:
       type: file
       description: |

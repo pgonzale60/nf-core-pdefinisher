@@ -82,7 +82,7 @@ The main workflow runs `gfapdefinisher` for rows with `gfa` and `end_archive`. R
 
 Without `graph_recipe`, the workflow delivers the curated FASTA with an AGP and the candidate report. With a recipe alone, it verifies and replays the reviewed nuclear assembly and retains curated records outside the recipe, such as the mitochondrial scaffold. With a recipe and `graph_approvals`, it retains the curated assembly and applies only the approved terminal slices. The workflow round-trips the delivery FASTA against its component AGP. BAM-based surgery runs for rows with BAM input alone.
 
-The graph route publishes mitochondrial records such as `scaffold_MT` to `mitochondrial_assembly/<sample>.mitochondrial.fasta`. The nuclear FASTA, AGP and component FASTA are published together in `curated_assembly/`.
+The workflow publishes identified mitochondrial records such as `scaffold_MT` to `mitochondrial_assembly/<sample>.mitochondrial.fasta`. The nuclear FASTA, AGP and component FASTA are published together in `curated_assembly/`.
 
 To collect both sources of proposals for the same sample, supply `assembly_name` and a BAM aligned to the input curated FASTA on the graph row. The BAM resolvers run before surgery and contribute their blueprint and manifests to `curation_edit_plan.json`. The plan records curated-reference coordinates, competing graph placements, and the decision for each proposal. Optional motif discovery uses the same input FASTA and BAM coordinates.
 
