@@ -232,3 +232,5 @@ workflow PDEFINISHER {
     THE END
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
+
+// CI gate proof for #131: a comment-only change to this file selects the 36 workflow-dependent tests. Not for merge.
