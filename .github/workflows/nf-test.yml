@@ -41,9 +41,6 @@ jobs:
 
   nf-test-changes:
     name: nf-test-changes
-    # Pull request runs are paused until the test rot in #131 is fixed. Remove this condition when #131 closes.
-    # nf-core lint requires the pull_request trigger, so the jobs are skipped instead. Dependent jobs skip too.
-    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     outputs:
       shard: ${{ steps.set-shards.outputs.shard }}

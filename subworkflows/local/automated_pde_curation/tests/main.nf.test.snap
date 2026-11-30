@@ -21,7 +21,7 @@
                             "id": "test_sample",
                             "assembly_name": "test_sample"
                         },
-                        "test_sample.curation_scorecard.json:md5,d41d8cd98f00b204e9800998ecf8427e"
+                        "test_sample.curated.repeats.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
                 "11": [
@@ -30,7 +30,7 @@
                             "id": "test_sample",
                             "assembly_name": "test_sample"
                         },
-                        "test_sample.curation_report.md:md5,d41d8cd98f00b204e9800998ecf8427e"
+                        "test_sample.curation_scorecard.json:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
                 "12": [
@@ -39,7 +39,7 @@
                             "id": "test_sample",
                             "assembly_name": "test_sample"
                         },
-                        "test_sample.curation_validation.json:md5,d41d8cd98f00b204e9800998ecf8427e"
+                        "test_sample.curation_report.md:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
                 "13": [
@@ -48,7 +48,7 @@
                             "id": "test_sample",
                             "assembly_name": "test_sample"
                         },
-                        "test_sample.curation_validation.md:md5,d41d8cd98f00b204e9800998ecf8427e"
+                        "test_sample.curation_validation.json:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
                 "14": [
@@ -57,7 +57,7 @@
                             "id": "test_sample",
                             "assembly_name": "test_sample"
                         },
-                        "test_sample.bam:md5,d41d8cd98f00b204e9800998ecf8427e"
+                        "test_sample.curation_validation.md:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
                 "15": [
@@ -66,12 +66,17 @@
                             "id": "test_sample",
                             "assembly_name": "test_sample"
                         },
-                        "test_sample.bam.bai:md5,d41d8cd98f00b204e9800998ecf8427e"
+                        "test_sample.bam:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
                 "16": [
-
-
+                    [
+                        {
+                            "id": "test_sample",
+                            "assembly_name": "test_sample"
+                        },
+                        "test_sample.bam.bai:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
                 ],
                 "17": [
 
@@ -119,6 +124,10 @@
 
                 ],
                 "26": [
+
+
+                ],
+                "27": [
                     [
                         "AUTOMATED_PDE_CURATION:ASSEMBLY_SURGERY:ASMFORMATQC",
                         "agp-tpf-utils",
@@ -208,6 +217,10 @@
                     ]
                 ],
                 "6": [
+
+
+                ],
+                "7": [
                     [
                         {
                             "id": "test_sample",
@@ -217,7 +230,7 @@
                         "test_sample.purged_rdna.fasta:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
-                "7": [
+                "8": [
                     [
                         {
                             "id": "test_sample",
@@ -226,22 +239,13 @@
                         "test_sample.curation_audit.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
-                "8": [
-                    [
-                        {
-                            "id": "test_sample",
-                            "assembly_name": "test_sample"
-                        },
-                        "test_sample.curated.pde_segments.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
-                    ]
-                ],
                 "9": [
                     [
                         {
                             "id": "test_sample",
                             "assembly_name": "test_sample"
                         },
-                        "test_sample.curated.repeats.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                        "test_sample.curated.pde_segments.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
                 "best_auxiliary_motif": [
@@ -363,6 +367,10 @@
 
                 ],
                 "grid_summary_tsv": [
+
+
+                ],
+                "mitochondrial_fasta": [
 
 
                 ],
@@ -488,7 +496,7 @@
                 ]
             }
         ],
-        "timestamp": "2026-11-30T14:26:17.522041",
+        "timestamp": "2026-11-30T14:48:10.450594",
         "meta": {
             "nf-test": "0.9.5",
             "nextflow": "26.04.0"
