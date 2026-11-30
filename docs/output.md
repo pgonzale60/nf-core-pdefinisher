@@ -1,61 +1,32 @@
-# nf-core/pdefinisher: Output
+# nf-core/pdefinisher outputs
 
-## Introduction
+The workflow publishes results under `--outdir`. Each sample is delivered through either the BAM curation route or the graph-assisted route. A graph sample can also use a HiFi BAM to propose and apply approved gap patches. The cohort summary counts each delivered sample once.
 
-This document describes the output produced by the pipeline. Most of the plots are taken from the MultiQC report, which summarises results at the end of the pipeline.
+## Assembly and evidence files
 
-The directories listed below will be created in the results directory after the pipeline has finished. All paths are relative to the top-level results directory.
+| Location                                             | Contents                                                                                                                                                                                                                             |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `curated_assembly/`                                  | Delivered assembly FASTA, corresponding AGP, and component FASTA. Reconstruct the sequence by applying the AGP to its components. BAM-route deliveries also publish the curation audit and segregated sequence FASTAs where present. |
+| `mitochondrial_assembly/`                            | Separate mitochondrial FASTA from graph-assisted delivery when a mitochondrial record is identified.                                                                                                                                 |
+| `curated_assembly/<sample>/graph_evidence/assembly/` | Packaged graph-assisted delivery, sequence gap inventory, unresolved join table, and source component coordinates when a reviewed recipe supplied them.                                                                              |
+| `curated_assembly/<sample>/graph_evidence/graph/`    | Graph candidate evidence, including alternative distal placements and the molecules associated with each proposed join when the graph runtime supports typed evidence.                                                               |
+| `curated_assembly/<sample>/graph_evidence/evidence/` | Phased family placements, curated end review, edit decisions, approved HiFi patch audit, and the final assembly assessment.                                                                                                          |
+| `curation_synthesis/`                                | Proposed curation actions and their evidence.                                                                                                                                                                                        |
+| `curation_evaluation/`                               | BAM-route per-sample scorecard and curation report.                                                                                                                                                                                  |
+| `curation_validation/`                               | BAM realignment and validation outputs when validation is enabled and applicable.                                                                                                                                                    |
 
-<!-- TODO nf-core: Write this documentation describing your workflow's output -->
+An approved graph edit records its chosen path, inward anchor and supporting molecules in the edit plan. A shared telomere family can support multiple candidate placements. The candidate records distinguish family or one-sided alignment support from molecules spanning a particular join.
 
-## Pipeline overview
+## End caps, gaps and finished assemblies
 
-The pipeline is built using [Nextflow](https://www.nextflow.io/) and processes data using the following steps:
+The final assessment separates germline caps, somatic boundaries and unresolved ends. The nuclear end denominator uses the declared chromosome records. Mitochondrial and unplaced records are reported separately from those chromosome ends.
 
-- [FastQC](#fastqc) - Raw read QC
-- [MultiQC](#multiqc) - Aggregate report describing results and QC from the whole pipeline
-- [Pipeline information](#pipeline-information) - Report metrics generated during the workflow execution
+Supported rDNA placeholders retain credit for the flanking connection. The sequence and copy order within the array remain unresolved. A shared tandem repeat can leave the distal chromosome assignment unresolved, even if an observed sequence reaches a telomere elsewhere. Review the typed gap and end evidence before treating a proposed placement as an accepted join.
 
-### FastQC
+The **finished germline T2T** field requires assigned germline caps at every declared end and no unsupported nuclear gaps. The supported rDNA placeholders are excluded from that gap criterion. Cap completeness is reported separately.
 
-<details markdown="1">
-<summary>Output files</summary>
+## Cohort summary and run provenance
 
-- `fastqc/`
-  - `*_fastqc.html`: FastQC report containing quality metrics.
-  - `*_fastqc.zip`: Zip archive containing the FastQC report, tab-delimited data file and plot images.
+`curation_summary/` contains Markdown, TSV and JSON summaries. The graph row uses the delivered assembly assessment. BAM-only measurements are unavailable in a graph-only row. The table identifies the delivery route for each sample.
 
-</details>
-
-[FastQC](http://www.bioinformatics.babraham.ac.uk/projects/fastqc/) gives general quality metrics about your sequenced reads. It provides information about the quality score distribution across your reads, per base sequence content (%A/T/G/C), adapter contamination and overrepresented sequences. For further reading and documentation see the [FastQC help pages](http://www.bioinformatics.babraham.ac.uk/projects/fastqc/Help/).
-
-### MultiQC
-
-<details markdown="1">
-<summary>Output files</summary>
-
-- `multiqc/`
-  - `multiqc_report.html`: a standalone HTML file that can be viewed in your web browser.
-  - `multiqc_data/`: directory containing parsed statistics from the different tools used in the pipeline.
-  - `multiqc_plots/`: directory containing static images from the report in various formats.
-
-</details>
-
-[MultiQC](http://multiqc.info) is a visualization tool that generates a single HTML report summarising all samples in your project. Most of the pipeline QC results are visualised in the report and further statistics are available in the report data directory.
-
-Results generated by MultiQC collate pipeline QC from supported tools e.g. FastQC. The pipeline has special steps which also allow the software versions to be reported in the MultiQC output for future traceability. For more information about how to use MultiQC reports, see <http://multiqc.info>.
-
-### Pipeline information
-
-<details markdown="1">
-<summary>Output files</summary>
-
-- `pipeline_info/`
-  - Reports generated by Nextflow: `execution_report.html`, `execution_timeline.html`, `execution_trace.txt` and `pipeline_dag.dot`/`pipeline_dag.svg`.
-  - Reports generated by the pipeline: `pipeline_report.html`, `pipeline_report.txt` and `software_versions.yml`. The `pipeline_report*` files will only be present if the `--email` / `--email_on_fail` parameter's are used when running the pipeline.
-  - Reformatted samplesheet files used as input to the pipeline: `samplesheet.valid.csv`.
-  - Parameters used by the pipeline run: `params.json`.
-
-</details>
-
-[Nextflow](https://docs.seqera.io/platform-cloud/reports/overview) provides excellent functionality for generating various reports relevant to the running and execution of the pipeline. This will allow you to troubleshoot errors with the running of the pipeline, and also provide you with other information such as launch commands, run times and resource usage.
+`pipeline_info/` records run parameters, software versions and execution metadata. The BAM route also publishes MultiQC when run with its report inputs. Consult the run trace and validation outputs when interpreting a change to the assembly.
