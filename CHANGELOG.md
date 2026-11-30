@@ -11,7 +11,7 @@ First software release of nf-core/pdefinisher.
 
 - Curated assembly delivery with a reconstructable nuclear FASTA, AGP and component FASTA, plus per-locus edit and evidence reports.
 - Whole-genome Hifiasm graph and phased telomere-family evidence through `gfapdefinisher`. The evidence records competing distal placements, assigns confirmed caps, and preserves the distinction between supported rDNA linkage and unresolved repeat assignments.
-- Reviewed graph recipes and approved HiFi gap patches can contribute to the same delivery. The graph route publishes mitochondrial sequence separately.
+- Reviewed graph recipes and approved HiFi gap patches can contribute to the same delivery. Both delivery routes publish identified mitochondrial sequence separately (#141).
 - The `test` profile exercises a synthetic assembly and indexed BAM. The `test_full` profile uses a checksummed DF5120 validation bundle and can compare fresh deliverables to the frozen example (#138).
 - `DELFIES` publishes `breakpoint_foci__S2G.tsv`; `PDE_IDENTIFYPUTATIVEGRS` builds breakpoints from its per-strand support instead of the collapsed `breakpoint_locations.bed`, so reciprocal micro-GRS cuts are kept (#37).
 - `recon_motif.nf`: entry running `PDE_RECONNAISSANCE` and `PDE_MOTIF_DISCOVERY` (GRS, DELFIES, MEME/FIMO) without assembly surgery, evaluation or validation (#27).

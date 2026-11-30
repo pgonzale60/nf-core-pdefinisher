@@ -24,7 +24,12 @@ def verify_bundle(bundle):
     return manifest, hashes
 
 
-def verify_results(results, manifest, hashes):
+def applied_patches(path):
+    report = json.loads(path.read_text())
+    return {patch["gap_id"]: patch for patch in report["patches"] if patch["status"] == "applied"}
+
+
+def verify_results(results, bundle, manifest, hashes):
     expected = manifest["expected"]
     sample = expected["sample"]
     report = json.loads((results / "curation_summary/cohort.curation_summary.json").read_text())
@@ -33,11 +38,16 @@ def verify_results(results, manifest, hashes):
     if mismatches:
         raise ValueError(f"DF5120 summary fields disagree with the frozen example: {mismatches}")
 
-    delivery = results / "curated_assembly" / sample / "graph_evidence/assembly"
+    graph = results / "curated_assembly" / sample / "graph_evidence"
+    delivery = graph / "assembly"
     for name in ("assembly.fasta", "assembly.agp", "components.fasta", "mitochondrial.fasta"):
         if sha256(delivery / name) != hashes[Path("example") / name]:
             raise ValueError(f"DF5120 delivery checksum mismatch: {name}")
     validate_layout(delivery / "assembly.fasta", delivery)
+    expected_patches = applied_patches(bundle / "example/hifi_gap_patches.json")
+    observed_patches = applied_patches(graph / "evidence/hifi_gap_patches.json")
+    if not expected_patches or observed_patches != expected_patches:
+        raise ValueError("DF5120 applied HiFi patches disagree with the frozen example")
 
 
 def main():
@@ -48,8 +58,8 @@ def main():
     manifest, hashes = verify_bundle(args.bundle)
     print(f"Verified {len(hashes)} frozen DF5120 files")
     if args.results:
-        verify_results(args.results, manifest, hashes)
-        print("DF5120 FASTA, AGP, mitochondrion and cohort summary match the frozen example")
+        verify_results(args.results, args.bundle, manifest, hashes)
+        print("DF5120 assembly, mitochondrial FASTA, applied HiFi patches and cohort summary match the frozen example")
 
 
 if __name__ == "__main__":

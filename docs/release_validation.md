@@ -23,10 +23,12 @@ launch directory. The bundle contains `samplesheet.csv`, `inputs/`,
 files beside the samplesheet. The manifest identifies the benchmark assembly,
 software revisions, file hashes and expected summary fields.
 
-The specimen's public [sequencing project](https://www.ncbi.nlm.nih.gov/bioproject/813105)
-and [reference assembly](https://www.ncbi.nlm.nih.gov/datasets/genome/GCA_932521415.1/)
-identify the biological source. The bundle manifest identifies the exact curated
-assembly, graphs, alignments and review inputs used for validation.
+The bundle manifest identifies the exact curated assembly, graphs, alignments
+and review inputs used for validation. Public records for DF5120 include the
+reference assembly GCA_932521415.1, PacBio run ERR8282833 and ONT run ERR10796205.
+[Assembly project](https://www.ncbi.nlm.nih.gov/bioproject/813104),
+[PacBio run](https://www.ebi.ac.uk/ena/browser/view/ERR8282833),
+[ONT run](https://www.ebi.ac.uk/ena/browser/view/ERR10796205).
 
 Use the release checkout and its pinned graph runtime. Set `--gfapdefinisher` if
 the executable is provided at a custom path. The graph worker must be able to
@@ -41,8 +43,8 @@ python3 /path/to/pdefinisher/scripts/verify_release_example.py df5120-validation
 DF5120 exercises reviewed graph replay and a separately approved HiFi gap
 patch. The result credits known chromosome II rDNA flanking linkage and reports
 the unresolved chromosome III distal assignment. The verifier compares the
-nuclear FASTA, AGP, components and mitochondrial FASTA to the frozen example
-and checks the final assembly summary. The example reports remain available
+nuclear FASTA, AGP, components, mitochondrial FASTA and applied HiFi patch to
+the frozen example and checks the final assembly summary. The example reports remain available
 without rerunning the workflow.
 
 The [DF5120 comparison](df5120_end_benchmark.md) measures candidate placements

@@ -7,18 +7,20 @@
 
 **nf-core/pdefinisher** is a bioinformatics pipeline for **automated T2T finishing, gap resolution, and programmed DNA elimination (PDE) analysis** in species undergoing chromatin diminution.
 
-In species with PDE, mixed germline/somatic sequencing libraries produce complex assembly bifurcations at germline-soma elimination boundaries, internal scaffold gaps across eliminated satellites, uncapped neo-telomeric chromosome ends, and unplaced germline-restricted sequences (GRS). `nf-core/pdefinisher` automates the end-to-end finishing, curation, and validation of these assemblies from a draft genome FASTA and long-read sequencing data (PacBio HiFi / ONT).
+In species with PDE, mixed germline and somatic sequencing libraries complicate assembly at elimination boundaries, internal satellite gaps and chromosome ends. `nf-core/pdefinisher` evaluates an existing assembly, applies supported edits and records the evidence for unresolved regions. It delivers a nuclear FASTA with a reconstructable AGP and component FASTA.
 
-### Pipeline Architecture
+### Pipeline architecture
+
+The graph-assisted route projects phased telomere families onto the whole-genome GFA and curated FASTA. `gfapdefinisher` reports competing paths and the molecules supporting each candidate. Reviewed graph edits and approved HiFi gap patches contribute to the final assembly. The BAM route uses the following stages.
 
 1. **`PDE_RECONNAISSANCE`** — Parallel evidence collection on the input assembly:
    - Long-read alignment (`minimap2`), read-depth profiling (`mosdepth`), structural variant calling (`Sniffles2`), neo-telomere breakpoint detection (`DELFIES`), ribosomal DNA profiling (`barrnap`), tandem repeat masking (`RED`), and unplaced-to-chromosome whole-genome alignment.
    - Putative Germline-Restricted Sequence (`IDENTIFYPUTATIVEGRS`) classification from multi-modal coverage, telomere, and somatic/germline read signatures.
 2. **`CURATIONSYNTHESIS`** — Automated synthesis of evidence into an explicit curation plan (`curation_plan.json`) identifying scaffold gaps, uncapped chromosome terminals, rDNA array fractures, and trans-chromosomal germline links.
-3. **`CURATION_RESOLUTION`** — Targeted local de novo assembly and graph walking:
+3. **`CURATION_RESOLUTION`** — Targeted curation proposals:
    - `TARGETEDGAPASSEMBLY`: Local `hifiasm` assembly and graph bridging across internal scaffold gaps.
-   - `TELOMEREWALKER`: Iterative long-read walking and capping of uncapped chromosome ends to telomere-to-telomere (T2T) or neo-telomeric termination.
-   - `RDNACASSETTERESOLVER` & `TRANSCHROMOSOMALLINKRESOLVER`: Resolution of rDNA array boundaries and germline-bridged chromosome ends.
+   - `TELOMEREWALKER`: Proposes extensions from local read evidence for review under the curation policy.
+   - `RDNACASSETTERESOLVER` and `TRANSCHROMOSOMALLINKRESOLVER`: Evaluate rDNA flanking connections and germline-bridged chromosome ends.
 4. **`ASSEMBLY_SURGERY`** — Deterministic AGP and FASTA reconstruction (`CURATIONAGPGENERATOR`) governed by declarative policy thresholds (`assets/curation_policy.json`).
 5. **`CURATION_EVALUATION` & `CURATION_VALIDATION`** — Post-surgery audit of gap closures, telomere extensions, read-support verification, and multi-evidence somatic/germline architecture classification (`CURATIONSUMMARY`).
 6. **`PDE_CURATED_VALIDATION`** — Independent re-alignment (`minimap2`), coverage (`mosdepth`), neo-telomere (`DELFIES`), and GRS validation on the final curated assembly.
