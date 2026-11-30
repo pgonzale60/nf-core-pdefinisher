@@ -16,8 +16,7 @@ sys.path.insert(0, str(BIN_DIR))
 from pde_generate_agp import (
     AGPBlock,
     assign_chromosome_pde_segments,
-    expose_rdna_placeholder_gaps,
-    expose_satellite_scaffold_gaps,
+    expose_n_run_gaps,
     merge_curated_pde_segments,
     revcomp,
     strip_terminal_gaps,
@@ -358,7 +357,7 @@ class TestCurationAGPGenerator(unittest.TestCase):
                 AGPBlock("W", "other", 2, "+", "AC"),
                 AGPBlock("W", "CARD-1_rdna_cassette", len(cassette), orientation, oriented),
             ]
-            out = expose_rdna_placeholder_gaps(blocks, pool)
+            out = expose_n_run_gaps(blocks, pool, set())
             self.assertEqual([b.type for b in out], ["W", "W", "N", "W"])
             self.assertEqual(out[2].length, 100)
             self.assertIn("rdna", out[2].component_id)
@@ -369,20 +368,40 @@ class TestCurationAGPGenerator(unittest.TestCase):
             )
             self.assertEqual(rebuilt, oriented)
 
-    def test_satellite_scaffold_junction_becomes_explicit_gap_only_for_flagged_extensions(self):
+    def test_satellite_scaffold_junction_is_tagged_only_for_flagged_extensions(self):
         extension = "ACGTACGT" + "N" * 100 + "TTAGGC" * 5
         pool = {"SUPER_1_3p_telo_ext": extension, "SUPER_1_5p_telo_ext": extension}
         blocks = [
             AGPBlock("W", "SUPER_1_3p_telo_ext", len(extension), "+", extension),
             AGPBlock("W", "SUPER_1_5p_telo_ext", len(extension), "+", extension),
         ]
-        out = expose_satellite_scaffold_gaps(blocks, pool, {"SUPER_1_3p_telo_ext"})
-        self.assertEqual([b.type for b in out], ["W", "N", "W", "W"])
-        self.assertEqual(out[1].length, 100)
+        out = expose_n_run_gaps(blocks, pool, {"SUPER_1_3p_telo_ext"})
+        self.assertEqual([b.type for b in out], ["W", "N", "W", "W", "N", "W"])
         self.assertIn("satscaf_gap", out[1].component_id)
-        self.assertNotIn("rdna", out[1].component_id)
-        self.assertIn("SUPER_1_5p_telo_ext", pool)  # unflagged extension is untouched
-        self.assertEqual("".join(pool[out[0].component_id]) + "N" * 100 + pool[out[2].component_id], extension)
+        self.assertNotIn("satscaf_gap", out[4].component_id)
+        self.assertEqual(pool[out[0].component_id] + "N" * 100 + pool[out[2].component_id], extension)
+
+    def test_every_n_run_in_any_w_block_becomes_a_gap_row(self):
+        baseline = "ACGT" * 5 + "N" * 200 + "GGCC" * 5 + "n" * 23 + "TTAA"
+        pool = {"SUPER_5_0_100": baseline}
+        out = expose_n_run_gaps([AGPBlock("W", "SUPER_5_0_100", len(baseline), "+", baseline)], pool, set())
+        self.assertEqual([b.type for b in out], ["W", "N", "W", "N", "W"])
+        self.assertEqual([b.length for b in out if b.type == "N"], [200, 23])
+        self.assertTrue(all("rdna" not in b.component_id and "satscaf" not in b.component_id for b in out if b.type == "N"))
+        rebuilt = "".join("N" * b.length if b.type == "N" else pool[b.component_id] for b in out)
+        self.assertEqual(rebuilt, baseline.replace("n", "N"))
+        self.assertEqual(sum(b.length for b in out), len(baseline))
+
+    def test_n_run_adjacent_to_existing_gap_block_merges_into_one_row(self):
+        pool = {"a": "ACGT", "b": "NNNACGT"}
+        blocks = [
+            AGPBlock("W", "a", 4, "+", "ACGT"),
+            AGPBlock("N", "gap", 200, None, "N" * 200),
+            AGPBlock("W", "b", 7, "+", "NNNACGT"),
+        ]
+        out = expose_n_run_gaps(blocks, pool, set())
+        self.assertEqual([b.type for b in out], ["W", "N", "W"])
+        self.assertEqual(out[1].length, 203)
 
     def test_scaffold_addition_retains_prior_status(self):
         """An integrated unplaced scaffold must retain its prior status from input segmentation."""
