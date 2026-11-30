@@ -656,23 +656,31 @@ def blocks_to_agp_lines(obj, blocks):
 def expose_n_runs_in_agp_lines(agp_lines, components_pool, consumed):
     """
     Split the objects written straight to AGP lines (unplaced and severed scaffolds: one whole-component
-    W row each) at their N runs. Objects of any other shape are left as they are; find_unmatched_n_runs
+    forward W row each) at their N runs, and strip terminal Ns as is done for chromosomes so no object
+    begins or ends with a gap. Objects of any other shape are left as they are; find_unmatched_n_runs
     then reports them.
+
+    Returns (agp_lines, trims) where trims maps each rewritten object to (leading_bp_removed,
+    original_length, new_length) so the caller can move its coordinate-bearing records.
     """
     rows_by_obj = defaultdict(list)
     for line in agp_lines:
         rows_by_obj[line.split("\t")[0]].append(line)
-    rebuilt = {}
+    rebuilt, trims = {}, {}
     for obj, lines in rows_by_obj.items():
         rows = [line.split("\t") for line in lines]
-        if any(len(r) < 9 or r[4] != "W" or r[6] != "1" for r in rows):
+        if len(rows) != 1:
             continue
-        if any(int(r[7]) != len(components_pool.get(r[5], "")) for r in rows):
+        row = rows[0]
+        seq = components_pool.get(row[5], "") if len(row) >= 9 else ""
+        if row[4:5] != ["W"] or row[6] != "1" or row[8] != "+" or int(row[7]) != len(seq):
             continue
-        blocks = [AGPBlock("W", r[5], int(r[7]), r[8], "") for r in rows]
-        split = expose_n_run_gaps(blocks, components_pool, {}, consumed)
-        if len(split) != len(blocks):
-            rebuilt[obj] = blocks_to_agp_lines(obj, split)
+        if "N" not in seq and "n" not in seq:
+            continue
+        split = expose_n_run_gaps([AGPBlock("W", row[5], len(seq), "+", seq)], components_pool, {}, consumed)
+        split, _ = strip_terminal_gaps(split, components_pool)
+        rebuilt[obj] = blocks_to_agp_lines(obj, split)
+        trims[obj] = (len(seq) - len(seq.lstrip("Nn")), len(seq), sum(b.length for b in split))
     out, emitted = [], set()
     for line in agp_lines:
         obj = line.split("\t")[0]
@@ -681,6 +689,19 @@ def expose_n_runs_in_agp_lines(agp_lines, components_pool, consumed):
         elif obj not in emitted:
             emitted.add(obj)
             out.extend(rebuilt[obj])
+    return out, trims
+
+
+def shift_intervals_for_trims(intervals, trims):
+    """Re-express (object, start, end, label) intervals on objects whose terminal Ns were removed."""
+    out = []
+    for obj, start, end, label in intervals:
+        if obj in trims:
+            lead, _, new_len = trims[obj]
+            start, end = max(0, start - lead), min(new_len, end - lead)
+            if end <= start:
+                continue
+        out.append((obj, start, end, label))
     return out
 
 
@@ -1654,7 +1675,16 @@ def main():
                 })
 
     # Every N run of every object must be exactly one AGP gap row; drop the components it replaced.
-    agp_lines = expose_n_runs_in_agp_lines(agp_lines, components_pool, consumed_components)
+    agp_lines, unplaced_trims = expose_n_runs_in_agp_lines(agp_lines, components_pool, consumed_components)
+    curated_segments = shift_intervals_for_trims(curated_segments, unplaced_trims)
+    curated_repeats = shift_intervals_for_trims(curated_repeats, unplaced_trims)
+    for obj, (lead, old_len, new_len) in unplaced_trims.items():
+        if new_len != old_len:
+            audit_rows.append({
+                "sample": args.sample, "chrom": obj, "card_id": f"TRIM-{obj}",
+                "action": "TRIM_TERMINAL_GAP", "edit_type": "TRIM_TERMINAL_GAP",
+                "orig_start": 0, "orig_end": old_len, "delta_bp": new_len - old_len
+            })
     for cid in consumed_components:
         components_pool.pop(cid, None)
     unmatched = find_unmatched_n_runs(agp_lines, components_pool)

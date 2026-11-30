@@ -4,6 +4,7 @@
 import json
 import os
 import subprocess
+import re
 import sys
 import tempfile
 import unittest
@@ -401,7 +402,8 @@ class TestCurationAGPGenerator(unittest.TestCase):
         ]
         self.assertEqual(len(find_unmatched_n_runs(lines, pool)), 1)
         consumed = set()
-        out = expose_n_runs_in_agp_lines(lines, pool, consumed)
+        out, trims = expose_n_runs_in_agp_lines(lines, pool, consumed)
+        self.assertEqual(trims, {"scaff1": (0, len(scaffold), len(scaffold))})
         for cid in consumed:
             pool.pop(cid)
         self.assertEqual(find_unmatched_n_runs(out, pool), [])
@@ -459,6 +461,80 @@ class TestCurationAGPGenerator(unittest.TestCase):
         self.assertEqual(merged[0], (0, 1000, "putative_core"))
         self.assertEqual(merged[1], (1000, 1800, "putative_GRS"))
         self.assertEqual(merged[2], (1800, 2800, "putative_core"))
+
+    def _run_generator(self, tmpdir, ref_records, nuclear, walker_rows=()):
+        ref_path = os.path.join(tmpdir, "ref.fa")
+        with open(ref_path, "w") as f:
+            for name, seq in ref_records.items():
+                f.write(f">{name}\n{seq}\n")
+        blueprint_path = os.path.join(tmpdir, "blueprint.json")
+        with open(blueprint_path, "w") as f:
+            json.dump({"nuclear_chromosomes": nuclear, "action_cards": []}, f)
+        walker_manifest = os.path.join(tmpdir, "walker_manifest.tsv")
+        with open(walker_manifest, "w") as f:
+            f.write("chrom\tterminus\tstatus\tinitial_evidence\tadded_bp\tcanonical_telo_bp\tnon_telo_added_bp\textension_fasta\tnotes\n")
+            for row in walker_rows:
+                f.write("\t".join(str(v) for v in row) + "\n")
+        outdir = os.path.join(tmpdir, "out")
+        cmd = [
+            sys.executable, str(BIN_DIR / "pde_generate_agp.py"),
+            "--blueprint", blueprint_path, "--ref", ref_path, "--sample", "S", "--outdir", outdir,
+            "--walker-manifest", walker_manifest, "--synthesize-fasta",
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}")
+        with open(os.path.join(outdir, "S.curated.agp")) as f:
+            agp = [line.split("\t") for line in f.read().splitlines()]
+        with open(os.path.join(outdir, "S.curated.fasta")) as f:
+            fasta, name = {}, None
+            for line in f.read().splitlines():
+                if line.startswith(">"):
+                    name = line[1:]
+                    fasta[name] = ""
+                else:
+                    fasta[name] += line
+        return outdir, agp, fasta
+
+    def _assert_agp_gap_rows_match_fasta_n_runs(self, agp, fasta):
+        for obj, seq in fasta.items():
+            runs = [(m.start() + 1, m.end()) for m in re.finditer("N+", seq.upper())]
+            gaps = [(int(r[1]), int(r[2])) for r in agp if r[0] == obj and r[4] in ("N", "U")]
+            self.assertEqual(runs, gaps, obj)
+
+    def test_e2e_satellite_junction_is_tagged_from_the_walker_note_and_inner_runs_are_not(self):
+        junction, inner = "N" * 100, "N" * 23
+        extension = "GGATCC" + inner + "ACGTACGT" + junction + "TTAGGC" * 5
+        for note, expected in (
+            ("Scaffolded satellite array (100 bp scaffolding gap; supported by 3 reads)", [("scaffold", 23), ("telomere", 100)]),
+            ("Scaffolded satellite array (gapless (0 Ns); supported by 3 reads)", [("scaffold", 23), ("scaffold", 100)]),
+        ):
+            with tempfile.TemporaryDirectory() as tmpdir:
+                ext_fa = os.path.join(tmpdir, "chr1_3p_ext.fa")
+                with open(ext_fa, "w") as f:
+                    f.write(f">chr1_3p\n{extension}\n")
+                _, agp, fasta = self._run_generator(
+                    tmpdir, {"chr1": "ACGT" * 250}, ["chr1"],
+                    [("chr1", "3p", "RESOLVED_BY_SATELLITE_SCAFFOLD", "x", len(extension), 30, len(extension) - 30, ext_fa, note)],
+                )
+                self.assertEqual([(r[6], int(r[5])) for r in agp if r[0] == "chr1" and r[4] == "N"], expected, note)
+                self._assert_agp_gap_rows_match_fasta_n_runs(agp, fasta)
+
+    def test_e2e_unplaced_scaffold_is_split_trimmed_and_its_records_follow(self):
+        scaffold = "NN" + "ACGT" * 10 + "N" * 30 + "GGCC" * 10 + "NNN"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            outdir, agp, fasta = self._run_generator(
+                tmpdir, {"chr1": "ACGT" * 250, "scaffold_99": scaffold}, ["chr1"],
+            )
+            rows = [r for r in agp if r[0] == "scaffold_99"]
+            self.assertEqual([r[4] for r in rows], ["W", "N", "W"])
+            self.assertEqual(fasta["scaffold_99"], "ACGT" * 10 + "N" * 30 + "GGCC" * 10)
+            self._assert_agp_gap_rows_match_fasta_n_runs(agp, fasta)
+            with open(os.path.join(outdir, "S.curation_audit.tsv")) as f:
+                audit = f.read()
+            self.assertRegex(audit, r"scaffold_99\tTRIM-scaffold_99\tTRIM_TERMINAL_GAP\tTRIM_TERMINAL_GAP\t0\t%d\t-5" % len(scaffold))
+            with open(os.path.join(outdir, "S.curated.pde_segments.bed")) as f:
+                segments = [line.split("\t") for line in f.read().splitlines() if line.startswith("scaffold_99")]
+            self.assertEqual([(int(s[1]), int(s[2])) for s in segments], [(0, 110)])
 
     def test_e2e_agp_rejects_extended_subtelomere_only(self):
         """Verifies that EXTENDED_SUBTELOMERE_ONLY records in walker manifest are rejected from AGP splicing."""
