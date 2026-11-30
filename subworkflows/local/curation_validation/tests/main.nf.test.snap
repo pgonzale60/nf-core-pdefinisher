@@ -23,7 +23,7 @@
                         {
                             "id": "test"
                         },
-                        "test.vcf.gz:md5,d41d8cd98f00b204e9800998ecf8427e"
+                        "test.vcf.gz:md5,68b329da9893e34099c7d8ad5cb9c940"
                     ]
                 ],
                 "3": [
@@ -48,6 +48,23 @@
                             "id": "test"
                         },
                         "test.curation_validation.md:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "6": [
+                    [
+                        "CURATION_VALIDATION:CURATIONVALIDATION",
+                        "python",
+                        "3.10.4"
+                    ],
+                    [
+                        "CURATION_VALIDATION:MINIMAP2_ALIGN",
+                        "minimap2",
+                        "2.30-r1287"
+                    ],
+                    [
+                        "CURATION_VALIDATION:SNIFFLES",
+                        "sniffles",
+                        "2.8.0"
                     ]
                 ],
                 "curated_bai": [
@@ -79,7 +96,7 @@
                         {
                             "id": "test"
                         },
-                        "test.vcf.gz:md5,d41d8cd98f00b204e9800998ecf8427e"
+                        "test.vcf.gz:md5,68b329da9893e34099c7d8ad5cb9c940"
                     ]
                 ],
                 "validation_json": [
@@ -97,13 +114,30 @@
                         },
                         "test.curation_validation.md:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
+                ],
+                "versions": [
+                    [
+                        "CURATION_VALIDATION:CURATIONVALIDATION",
+                        "python",
+                        "3.10.4"
+                    ],
+                    [
+                        "CURATION_VALIDATION:MINIMAP2_ALIGN",
+                        "minimap2",
+                        "2.30-r1287"
+                    ],
+                    [
+                        "CURATION_VALIDATION:SNIFFLES",
+                        "sniffles",
+                        "2.8.0"
+                    ]
                 ]
             }
         ],
-        "timestamp": "2026-10-16T16:50:00.000000",
+        "timestamp": "2026-11-30T14:29:15.383685",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.04.6"
+            "nextflow": "26.04.0"
         }
     }
 }

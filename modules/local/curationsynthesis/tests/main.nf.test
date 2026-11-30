@@ -36,7 +36,9 @@ nextflow_process {
                     [],
                     []
                 ]
-                input[1] = 'TTAGGC'
+                input[1] = file("${projectDir}/assets/curation_policy.json", checkIfExists: true)
+                input[2] = 'TTAGGC'
+                input[3] = ''
                 """
             }
         }

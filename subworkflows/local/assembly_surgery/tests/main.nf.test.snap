@@ -45,6 +45,22 @@
                 ],
                 "5": [
                     [
+                        {
+                            "id": "test"
+                        },
+                        "test.curated.pde_segments.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "6": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.curated.repeats.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "7": [
+                    [
                         "ASSEMBLY_SURGERY:ASMFORMATQC",
                         "agp-tpf-utils",
                         "1.3.4"
@@ -53,6 +69,11 @@
                         "ASSEMBLY_SURGERY:CURATIONAGPGENERATOR",
                         "python",
                         "3.10.4"
+                    ],
+                    [
+                        "ASSEMBLY_SURGERY:RAGTAG_AGPCHECK",
+                        "ragtag",
+                        "v2.1.0"
                     ]
                 ],
                 "audit": [
@@ -87,6 +108,22 @@
                         "test.curated.fasta:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
+                "curated_pde_segments": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.curated.pde_segments.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "curated_repeats": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.curated.repeats.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
                 "segregated_fastas": [
                     [
                         {
@@ -106,14 +143,19 @@
                         "ASSEMBLY_SURGERY:CURATIONAGPGENERATOR",
                         "python",
                         "3.10.4"
+                    ],
+                    [
+                        "ASSEMBLY_SURGERY:RAGTAG_AGPCHECK",
+                        "ragtag",
+                        "v2.1.0"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-09-20T10:47:54.64817",
+        "timestamp": "2026-11-30T14:25:26.133119",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.04.6"
+            "nextflow": "26.04.0"
         }
     }
 }

@@ -45,6 +45,22 @@
                 ],
                 "5": [
                     [
+                        {
+                            "id": "test"
+                        },
+                        "test.curated.pde_segments.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "6": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.curated.repeats.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "7": [
+                    [
                         "CURATIONAGPGENERATOR",
                         "python",
                         "3.10.4"
@@ -82,6 +98,22 @@
                         "test.curated.fasta:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
+                "curated_pde_segments": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.curated.pde_segments.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "curated_repeats": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.curated.repeats.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
                 "segregated_fastas": [
                     [
                         {
@@ -100,10 +132,10 @@
                 ]
             }
         ],
-        "timestamp": "2026-09-20T10:40:41.807887",
+        "timestamp": "2026-11-30T14:21:28.472156",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.04.6"
+            "nextflow": "26.04.0"
         }
     }
 }

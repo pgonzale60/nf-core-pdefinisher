@@ -44,7 +44,7 @@ nextflow_workflow {
                 input[6] = Channel.of([ [ id:'test' ], file(params.nfcore_modules_testdata_base_path + 'genomics/prokaryotes/bacteroides_fragilis/genome/genome.fna.gz', checkIfExists: true) ])
                 // A flye assembly under a distinct name: two stand-ins both called
                 // genome.fasta collide inside a downstream task that receives both.
-                input[7] = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Laetiporus_sulphureus/assembly/release/gfLaeSulp1.1/insdc/GCA_927399515.1.fasta.gz', checkIfExists: true), [], [] ])
+                input[7] = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Laetiporus_sulphureus/assembly/release/gfLaeSulp1.1/insdc/GCA_927399515.1.fasta.gz', checkIfExists: true), [], [], [] ])
                 // The pipeline hands these engines a bgzipped reference with the .gzi beside
                 // it (BGZIPFASTA) and there is no unindexed fallback, so the channel is shaped
                 // that way here too. Stub mode checks the wiring, not the indexing.

@@ -30,8 +30,10 @@ nextflow_process {
                     [],
                     [],
                     [],
-                    file(params.nfcore_modules_testdata_base_path + 'genomics/sarscov2/genome/bed/test.bed', checkIfExists: true)
+                    file(params.nfcore_modules_testdata_base_path + 'genomics/sarscov2/genome/bed/test.bed', checkIfExists: true),
+                    []
                 ]
+                input[1] = ''
                 """
             }
         }

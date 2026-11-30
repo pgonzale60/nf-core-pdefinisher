@@ -18,7 +18,7 @@ workflow CURATION_RESOLUTION {
     ch_policy_json      // channel: [ val(meta), path(policy_json) ]
     ch_telo_unitigs     // channel: [ val(meta), path(telo_unitigs_fasta) ]
     ch_unplaced_paf     // channel: [ val(meta), path(unplaced_paf) ]
-    ch_flye_assembly    // channel: [ val(meta), path(flye_fasta), path(flye_info), path(flye_paf) ]
+    ch_flye_assembly    // channel: [ val(meta), path(flye_fasta), path(flye_info), path(flye_paf), path(flye_gfa) ]
     ch_indexed_ref      // channel: [ val(meta), path(ref_bgzipped), path(ref_gzi) ]
     val_telomere_repeat // val: e.g. 'TTAGGC'
 

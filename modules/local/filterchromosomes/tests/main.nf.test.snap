@@ -1,0 +1,59 @@
+{
+    "sarscov2 - fasta - stub": {
+        "content": [
+            {
+                "0": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.chromosomes.fasta:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "1": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.non_chromosomal.fasta:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "2": [
+                    [
+                        "FILTERCHROMOSOMES",
+                        "seqkit",
+                        "2.10.0"
+                    ]
+                ],
+                "chromosomes": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.chromosomes.fasta:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "non_chromosomal": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.non_chromosomal.fasta:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "versions_filterchromosomes": [
+                    [
+                        "FILTERCHROMOSOMES",
+                        "seqkit",
+                        "2.10.0"
+                    ]
+                ]
+            }
+        ],
+        "timestamp": "2026-11-30T14:22:15.749989",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.04.0"
+        }
+    }
+}

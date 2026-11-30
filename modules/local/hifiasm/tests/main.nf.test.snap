@@ -24,22 +24,24 @@
                         "id": "test"
                     },
                     [
-                        "test.dip.hap1.p_ctg.fa:md5,4ef792a4dbaaaae9ad92f37faf5c13c2",
-                        "test.dip.hap1.p_ctg.noseq.fa:md5,522d7c7b50920ad1b9dbbc15a3e44590",
-                        "test.dip.hap2.p_ctg.fa:md5,c17f9c13f8106ea7b5999285d7cc33a2",
-                        "test.dip.hap2.p_ctg.noseq.fa:md5,0eb63032ae4ee0e1ff0f879cfac801fc",
-                        "test.dip.p_utg.fa:md5,09f596853ebb99967a018e3c98befe61",
-                        "test.dip.p_utg.noseq.fa:md5,764d0cc95e27b1f21aa9c24fa05afcde",
-                        "test.dip.r_utg.fa:md5,09f596853ebb99967a018e3c98befe61",
-                        "test.dip.r_utg.noseq.fa:md5,764d0cc95e27b1f21aa9c24fa05afcde"
+                        "test.dip.hap1.p_ctg.fa:md5,856880ad6df86656dea3251ba8258a3f",
+                        "test.dip.hap1.p_ctg.noseq.fa:md5,743123edf243dc9dde52db86b23adf35",
+                        "test.dip.hap2.p_ctg.fa:md5,7c56ab3211c130e5cded18afe2dd9e22",
+                        "test.dip.hap2.p_ctg.noseq.fa:md5,04ecf1d58f5192be430ec4d1cc004c1a",
+                        "test.dip.p_utg.fa:md5,08bc1d2cbf823d4d58eeeb5c3d68fd21",
+                        "test.dip.p_utg.noseq.fa:md5,a65bbea2fa5ff068a9e1b47dec60078d",
+                        "test.dip.r_utg.fa:md5,08bc1d2cbf823d4d58eeeb5c3d68fd21",
+                        "test.dip.r_utg.noseq.fa:md5,a65bbea2fa5ff068a9e1b47dec60078d"
                     ]
                 ]
             ],
             [
-                
+
+
             ],
             [
-                
+
+
             ],
             [
                 "test.dip.hap1.p_ctg.lowQ.bed.gz",
@@ -64,11 +66,11 @@
                 ]
             }
         ],
+        "timestamp": "2026-11-30T14:32:15.627952",
         "meta": {
-            "nf-test": "0.9.3",
-            "nextflow": "25.10.0"
-        },
-        "timestamp": "2026-01-14T13:34:17.708593"
+            "nf-test": "0.9.5",
+            "nextflow": "26.04.0"
+        }
     },
     "Undibacterium_unclassified - pacbio hifi - bin files": {
         "content": [
@@ -97,24 +99,26 @@
                         "id": "test"
                     },
                     [
-                        "test.bp.hap1.p_ctg.fa:md5,4ef792a4dbaaaae9ad92f37faf5c13c2",
-                        "test.bp.hap1.p_ctg.noseq.fa:md5,522d7c7b50920ad1b9dbbc15a3e44590",
-                        "test.bp.hap2.p_ctg.fa:md5,c17f9c13f8106ea7b5999285d7cc33a2",
-                        "test.bp.hap2.p_ctg.noseq.fa:md5,0eb63032ae4ee0e1ff0f879cfac801fc",
-                        "test.bp.p_ctg.fa:md5,5dcd2b3e3e654e0f786a86dca148e47a",
-                        "test.bp.p_ctg.noseq.fa:md5,74a17c2a0af87efba6786b1079964af2",
-                        "test.bp.p_utg.fa:md5,09f596853ebb99967a018e3c98befe61",
-                        "test.bp.p_utg.noseq.fa:md5,764d0cc95e27b1f21aa9c24fa05afcde",
-                        "test.bp.r_utg.fa:md5,09f596853ebb99967a018e3c98befe61",
-                        "test.bp.r_utg.noseq.fa:md5,764d0cc95e27b1f21aa9c24fa05afcde"
+                        "test.bp.hap1.p_ctg.fa:md5,856880ad6df86656dea3251ba8258a3f",
+                        "test.bp.hap1.p_ctg.noseq.fa:md5,743123edf243dc9dde52db86b23adf35",
+                        "test.bp.hap2.p_ctg.fa:md5,7c56ab3211c130e5cded18afe2dd9e22",
+                        "test.bp.hap2.p_ctg.noseq.fa:md5,04ecf1d58f5192be430ec4d1cc004c1a",
+                        "test.bp.p_ctg.fa:md5,e6352b935309dab33d1eb75b8e4ddfcf",
+                        "test.bp.p_ctg.noseq.fa:md5,90e42c47b859a13493677c7406aaeec6",
+                        "test.bp.p_utg.fa:md5,08bc1d2cbf823d4d58eeeb5c3d68fd21",
+                        "test.bp.p_utg.noseq.fa:md5,a65bbea2fa5ff068a9e1b47dec60078d",
+                        "test.bp.r_utg.fa:md5,08bc1d2cbf823d4d58eeeb5c3d68fd21",
+                        "test.bp.r_utg.noseq.fa:md5,a65bbea2fa5ff068a9e1b47dec60078d"
                     ]
                 ]
             ],
             [
-                
+
+
             ],
             [
-                
+
+
             ],
             [
                 "test.bp.hap1.p_ctg.lowQ.bed.gz",
@@ -140,11 +144,11 @@
                 ]
             }
         ],
+        "timestamp": "2026-11-30T14:31:03.77364",
         "meta": {
-            "nf-test": "0.9.3",
-            "nextflow": "25.10.0"
-        },
-        "timestamp": "2026-01-14T13:34:00.831621"
+            "nf-test": "0.9.5",
+            "nextflow": "26.04.0"
+        }
     },
     "Undibacterium_unclassified - long reads only": {
         "content": [
@@ -173,16 +177,16 @@
                         "id": "test"
                     },
                     [
-                        "test.bp.hap1.p_ctg.fa:md5,4ef792a4dbaaaae9ad92f37faf5c13c2",
-                        "test.bp.hap1.p_ctg.noseq.fa:md5,522d7c7b50920ad1b9dbbc15a3e44590",
-                        "test.bp.hap2.p_ctg.fa:md5,c17f9c13f8106ea7b5999285d7cc33a2",
-                        "test.bp.hap2.p_ctg.noseq.fa:md5,0eb63032ae4ee0e1ff0f879cfac801fc",
-                        "test.bp.p_ctg.fa:md5,5dcd2b3e3e654e0f786a86dca148e47a",
-                        "test.bp.p_ctg.noseq.fa:md5,74a17c2a0af87efba6786b1079964af2",
-                        "test.bp.p_utg.fa:md5,09f596853ebb99967a018e3c98befe61",
-                        "test.bp.p_utg.noseq.fa:md5,764d0cc95e27b1f21aa9c24fa05afcde",
-                        "test.bp.r_utg.fa:md5,09f596853ebb99967a018e3c98befe61",
-                        "test.bp.r_utg.noseq.fa:md5,764d0cc95e27b1f21aa9c24fa05afcde"
+                        "test.bp.hap1.p_ctg.fa:md5,856880ad6df86656dea3251ba8258a3f",
+                        "test.bp.hap1.p_ctg.noseq.fa:md5,743123edf243dc9dde52db86b23adf35",
+                        "test.bp.hap2.p_ctg.fa:md5,7c56ab3211c130e5cded18afe2dd9e22",
+                        "test.bp.hap2.p_ctg.noseq.fa:md5,04ecf1d58f5192be430ec4d1cc004c1a",
+                        "test.bp.p_ctg.fa:md5,e6352b935309dab33d1eb75b8e4ddfcf",
+                        "test.bp.p_ctg.noseq.fa:md5,90e42c47b859a13493677c7406aaeec6",
+                        "test.bp.p_utg.fa:md5,08bc1d2cbf823d4d58eeeb5c3d68fd21",
+                        "test.bp.p_utg.noseq.fa:md5,a65bbea2fa5ff068a9e1b47dec60078d",
+                        "test.bp.r_utg.fa:md5,08bc1d2cbf823d4d58eeeb5c3d68fd21",
+                        "test.bp.r_utg.noseq.fa:md5,a65bbea2fa5ff068a9e1b47dec60078d"
                     ]
                 ]
             ],
@@ -226,11 +230,11 @@
                 ]
             }
         ],
+        "timestamp": "2026-11-30T14:30:24.841731",
         "meta": {
-            "nf-test": "0.9.3",
-            "nextflow": "25.10.0"
-        },
-        "timestamp": "2026-01-14T13:33:49.015556"
+            "nf-test": "0.9.5",
+            "nextflow": "26.04.0"
+        }
     },
     "Undibacterium_unclassified - hi-c cram": {
         "content": [
@@ -259,24 +263,26 @@
                         "id": "test"
                     },
                     [
-                        "test.hic.hap1.p_ctg.fa:md5,e5c01369a8bb02740acc39734d6abfcd",
-                        "test.hic.hap1.p_ctg.noseq.fa:md5,72ac5c1be7e35bdb2e004c57fd53e75e",
-                        "test.hic.hap2.p_ctg.fa:md5,647c8b2db8bc418312a9c6bc958e2445",
-                        "test.hic.hap2.p_ctg.noseq.fa:md5,1ec69f4f7d0767c44a1fc830ef0f03d5",
-                        "test.hic.p_ctg.fa:md5,5dcd2b3e3e654e0f786a86dca148e47a",
-                        "test.hic.p_ctg.noseq.fa:md5,74a17c2a0af87efba6786b1079964af2",
-                        "test.hic.p_utg.fa:md5,09f596853ebb99967a018e3c98befe61",
-                        "test.hic.p_utg.noseq.fa:md5,764d0cc95e27b1f21aa9c24fa05afcde",
-                        "test.hic.r_utg.fa:md5,09f596853ebb99967a018e3c98befe61",
-                        "test.hic.r_utg.noseq.fa:md5,764d0cc95e27b1f21aa9c24fa05afcde"
+                        "test.hic.hap1.p_ctg.fa:md5,ffd819d98159f3b74c1216afe4bdf541",
+                        "test.hic.hap1.p_ctg.noseq.fa:md5,39ba6e8f94931a547ee4159f55b84124",
+                        "test.hic.hap2.p_ctg.fa:md5,5fa826769e90f301d305440efaf32a23",
+                        "test.hic.hap2.p_ctg.noseq.fa:md5,e57e88dcc6ed0a7d0b813d4105ce87d4",
+                        "test.hic.p_ctg.fa:md5,e6352b935309dab33d1eb75b8e4ddfcf",
+                        "test.hic.p_ctg.noseq.fa:md5,90e42c47b859a13493677c7406aaeec6",
+                        "test.hic.p_utg.fa:md5,08bc1d2cbf823d4d58eeeb5c3d68fd21",
+                        "test.hic.p_utg.noseq.fa:md5,a65bbea2fa5ff068a9e1b47dec60078d",
+                        "test.hic.r_utg.fa:md5,08bc1d2cbf823d4d58eeeb5c3d68fd21",
+                        "test.hic.r_utg.noseq.fa:md5,a65bbea2fa5ff068a9e1b47dec60078d"
                     ]
                 ]
             ],
             [
-                
+
+
             ],
             [
-                
+
+
             ],
             [
                 "test.hic.hap1.p_ctg.lowQ.bed.gz",
@@ -302,11 +308,11 @@
                 ]
             }
         ],
+        "timestamp": "2026-11-30T14:40:38.316978",
         "meta": {
-            "nf-test": "0.9.3",
-            "nextflow": "25.10.0"
-        },
-        "timestamp": "2026-01-14T13:34:43.561351"
+            "nf-test": "0.9.5",
+            "nextflow": "26.04.0"
+        }
     },
     "Undibacterium_unclassified - stub": {
         "content": [
@@ -374,7 +380,8 @@
                     ]
                 ],
                 "5": [
-                    
+
+
                 ],
                 "6": [
                     [
@@ -431,7 +438,8 @@
                     ]
                 ],
                 "bed": [
-                    
+
+
                 ],
                 "bin_files": [
                     [
@@ -487,10 +495,10 @@
                 ]
             }
         ],
+        "timestamp": "2026-01-14T13:34:48.05805",
         "meta": {
             "nf-test": "0.9.3",
             "nextflow": "25.10.0"
-        },
-        "timestamp": "2026-01-14T13:34:48.05805"
+        }
     }
 }

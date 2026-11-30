@@ -31,6 +31,8 @@ nextflow_workflow {
                 input[8]  = Channel.of([ [ id:'test' ], file(params.nfcore_modules_testdata_base_path + 'genomics/sarscov2/genome/genome.sizes', checkIfExists: true) ])
                 input[9]  = Channel.of([ [ id:'test' ], file(params.nfcore_modules_testdata_base_path + 'genomics/sarscov2/genome/bed/test2.bed', checkIfExists: true) ])
                 input[10] = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Allolobophora_molleri/analysis/sorted.bed', checkIfExists: true) ])
+                input[11] = Channel.of([ [ id:'test' ], [] ])
+                input[12] = ''
                 """
             }
         }
