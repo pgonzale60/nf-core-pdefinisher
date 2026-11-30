@@ -616,7 +616,6 @@ def synthesize_telomere_cards(
                             evidence_dict["distal_telomere_tract_bp"] = t_bp
                             evidence_dict["distal_cluster_reads"] = r_cnt
                             evidence_dict["distal_motif"] = motif_var
-                            evidence_dict["unresolved_repeat_gap"] = False
 
                         cards.append(
                             {
@@ -752,7 +751,6 @@ def synthesize_telomere_cards(
                     evidence_dict["distal_telomere_tract_bp"] = t_bp
                     evidence_dict["distal_cluster_reads"] = r_cnt
                     evidence_dict["distal_motif"] = motif_var
-                    evidence_dict["unresolved_repeat_gap"] = False
                     instructions.append(
                         f"Extend distal tip with authentic telomeric repeat array from cluster {junc_match.get('cluster_id')} "
                         f"({t_bp:,} bp {motif_var}, supported by {r_cnt} reads; add outboard overhang only)."
