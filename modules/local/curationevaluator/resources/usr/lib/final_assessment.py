@@ -10,14 +10,16 @@ End states, from the final sequence and explicit evidence only:
   unresolved         anything else; a telomeric soft clip alone never decides an end
 
 A nuclear gap is credited only when its AGP row carries the rDNA array provenance
-(gap type "repeat", linkage "yes", evidence "unspecified") and sequence components
+(gap type "repeat", linkage "yes", evidence "unspecified", or "proximity_ligation" once
+asm-format --qc-overlaps in ASMFORMATQC has normalized it) and sequence components
 flank it on both sides. Length and proximity to an rDNA tract are never consulted.
 """
 
 import re
 
 MITOCHONDRIAL_IDS = {"chrmt", "chrm", "mt", "scaffold_mt", "mitochondrion", "mitochondria"}
-RDNA_GAP_PROVENANCE = ("repeat", "yes", "unspecified")
+# asm-format (no flag to prevent it) turns every N gap into U/proximity_ligation but keeps the gap type, so type + linkage identify rDNA.
+RDNA_GAP_EVIDENCE = ("unspecified", "proximity_ligation")
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
 
 
@@ -92,7 +94,7 @@ def _gap_calls(sequence, agp_rows):
                 0 < index < len(agp_rows) - 1
                 and agp_rows[index - 1]["type"] == "W" and agp_rows[index + 1]["type"] == "W"
             )
-            if provenance == RDNA_GAP_PROVENANCE:
+            if provenance[:2] == ("repeat", "yes") and provenance[2] in RDNA_GAP_EVIDENCE:
                 if flanked:
                     call["supported_rdna"] = True
                 else:

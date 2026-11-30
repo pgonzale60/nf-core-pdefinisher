@@ -61,6 +61,11 @@ class FinalAssessmentTests(unittest.TestCase):
         self.assertEqual(result["unsupported_nuclear_gaps"], [])
         self.assertTrue(result["finished_germline_t2t"])
 
+    def test_rdna_placeholder_normalized_by_asm_format_stays_credited(self):
+        result = assess(capped(("N", 100, "repeat", "yes", "proximity_ligation")))
+        self.assertEqual(result["supported_rdna_gaps"], 1)
+        self.assertEqual(result["unsupported_nuclear_gaps"], [])
+
     def test_rdna_provenance_without_flanking_sequence_is_not_credited(self):
         result = assess([("W", CAP_5P + CORE), ("N", 100, "repeat", "yes", "unspecified")])
         self.assertEqual(result["supported_rdna_gaps"], 0)

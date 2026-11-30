@@ -28,7 +28,7 @@ process CURATIONEVALUATOR {
     def eff_chroms = meta.chromosomes ?: chromosomes
     def chr_arg    = eff_chroms ? "--chromosomes \"${eff_chroms}\"" : ""
     """
-    # Tool: pde_evaluate_curation.py | Script-SHA: 2de3afa36f0c6f93
+    # Tool: pde_evaluate_curation.py | Script-SHA: 0d31cd5d744558fe
     pde_evaluate_curation.py --version
     pde_evaluate_curation.py \\
         --pre-ref "${pre_ref}" \\
