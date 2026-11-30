@@ -30,9 +30,9 @@ nextflow_workflow {
                     file(params.nfcore_modules_testdata_base_path + 'genomics/sarscov2/illumina/bam/test.paired_end.sorted.bam', checkIfExists: true),
                     file(params.nfcore_modules_testdata_base_path + 'genomics/sarscov2/illumina/bam/test.paired_end.sorted.bam.bai', checkIfExists: true)
                 ])
-                input[3] = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'Allolobophora_molleri/analysis/sorted.bed', checkIfExists: true) ])
-                input[4] = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'Undibacterium_unclassified/analysis/full_table.tsv', checkIfExists: true) ])
-                input[5] = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'Cloeon_dipterum/assembly/release/ieCloDipt1.1/insdc/GCA_949628265.1.fasta.gz', checkIfExists: true) ])
+                input[3] = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Allolobophora_molleri/analysis/sorted.bed', checkIfExists: true) ])
+                input[4] = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/analysis/full_table.tsv', checkIfExists: true) ])
+                input[5] = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Cloeon_dipterum/assembly/release/ieCloDipt1.1/insdc/GCA_949628265.1.fasta.gz', checkIfExists: true) ])
                 // Every stand-in that reaches a single task must have a distinct file name:
                 // Nextflow rejects a task whose inputs collide on name. (The telomere-profile
                 // stand-in that used to sit here is gone: the subworkflow no longer takes a
@@ -44,14 +44,14 @@ nextflow_workflow {
                 input[6] = Channel.of([ [ id:'test' ], file(params.nfcore_modules_testdata_base_path + 'genomics/prokaryotes/bacteroides_fragilis/genome/genome.fna.gz', checkIfExists: true) ])
                 // A flye assembly under a distinct name: two stand-ins both called
                 // genome.fasta collide inside a downstream task that receives both.
-                input[7] = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'Laetiporus_sulphureus/assembly/release/gfLaeSulp1.1/insdc/GCA_927399515.1.fasta.gz', checkIfExists: true), [], [] ])
+                input[7] = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Laetiporus_sulphureus/assembly/release/gfLaeSulp1.1/insdc/GCA_927399515.1.fasta.gz', checkIfExists: true), [], [], [] ])
                 // The pipeline hands these engines a bgzipped reference with the .gzi beside
                 // it (BGZIPFASTA) and there is no unindexed fallback, so the channel is shaped
                 // that way here too. Stub mode checks the wiring, not the indexing.
                 input[8] = Channel.of([
                     [ id:'test' ],
-                    file(params.modules_testdata_base_path + 'Meles_meles/assembly/release/mMelMel3.1_paternal_haplotype/GCA_922984935.2.subset.fasta.gz', checkIfExists: true),
-                    file(params.modules_testdata_base_path + 'Meles_meles/assembly/release/mMelMel3.1_paternal_haplotype/GCA_922984935.2.subset.fasta.gz.gzi', checkIfExists: true)
+                    file(params.sanger_testdata_base_path + 'Meles_meles/assembly/release/mMelMel3.1_paternal_haplotype/GCA_922984935.2.subset.fasta.gz', checkIfExists: true),
+                    file(params.sanger_testdata_base_path + 'Meles_meles/assembly/release/mMelMel3.1_paternal_haplotype/GCA_922984935.2.subset.fasta.gz.gzi', checkIfExists: true)
                 ])
                 input[9] = 'TTAGGC'
                 """

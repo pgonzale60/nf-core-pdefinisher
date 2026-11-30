@@ -22,7 +22,14 @@
                     [
                         "TELOMERICJUNCTIONPROFILER",
                         "python",
-                        "3.14.7"
+                        "3.10.22"
+                    ]
+                ],
+                "3": [
+                    [
+                        "TELOMERICJUNCTIONPROFILER",
+                        "vsearch",
+                        "v2.29.4_linux_x86_64"
                     ]
                 ],
                 "json": [
@@ -45,15 +52,22 @@
                     [
                         "TELOMERICJUNCTIONPROFILER",
                         "python",
-                        "3.14.7"
+                        "3.10.22"
+                    ]
+                ],
+                "versions_vsearch": [
+                    [
+                        "TELOMERICJUNCTIONPROFILER",
+                        "vsearch",
+                        "v2.29.4_linux_x86_64"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-09-24T09:54:57.216646",
+        "timestamp": "2026-11-30T14:24:53.240836",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.04.6"
+            "nextflow": "26.04.0"
         }
     }
 }

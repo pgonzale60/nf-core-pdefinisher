@@ -1,0 +1,75 @@
+{
+    "sarscov2 - stub": {
+        "content": [
+            {
+                "0": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.pde_segments.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "1": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.final.grs_summary.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "2": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.fissions.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "3": [
+                    [
+                        "SEGMENTQUANTIZED",
+                        "python",
+                        "3.10"
+                    ]
+                ],
+                "bed": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.pde_segments.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "fissions": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.fissions.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "summary": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.final.grs_summary.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "versions_segmentquantized": [
+                    [
+                        "SEGMENTQUANTIZED",
+                        "python",
+                        "3.10"
+                    ]
+                ]
+            }
+        ],
+        "timestamp": "2026-11-30T14:24:28.821458",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.04.0"
+        }
+    }
+}

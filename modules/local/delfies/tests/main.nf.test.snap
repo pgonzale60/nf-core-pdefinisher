@@ -20,9 +20,17 @@
                 ],
                 "2": [
                     [
+                        {
+                            "id": "test_sample"
+                        },
+                        "test_sample.breakpoint_foci__S2G.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "3": [
+                    [
                         "DELFIES",
                         "delfies",
-                        ""
+                        "0.11.0"
                     ]
                 ],
                 "bed": [
@@ -41,19 +49,27 @@
                         "test_sample.breakpoint_sequences.fasta:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
+                "foci_s2g": [
+                    [
+                        {
+                            "id": "test_sample"
+                        },
+                        "test_sample.breakpoint_foci__S2G.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
                 "versions_delfies": [
                     [
                         "DELFIES",
                         "delfies",
-                        ""
+                        "0.11.0"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-09-16T07:54:51.775884449",
+        "timestamp": "2026-11-30T14:22:02.843979",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "25.10.4"
+            "nextflow": "26.04.0"
         }
     }
 }

@@ -3,6 +3,7 @@ nextflow_process {
     name "Test Process MINIMAP2_ALIGN"
     script "../main.nf"
     process "MINIMAP2_ALIGN"
+    config "./nextflow.config"
 
     tag "modules"
     tag "modules_sangertol"

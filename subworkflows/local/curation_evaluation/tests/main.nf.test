@@ -23,14 +23,16 @@ nextflow_workflow {
                 input[0]  = Channel.of([ [ id:'test' ], file(params.nfcore_modules_testdata_base_path + 'genomics/sarscov2/genome/genome.fasta', checkIfExists: true) ])
                 input[1]  = Channel.of([ [ id:'test' ], file(params.nfcore_modules_testdata_base_path + 'genomics/prokaryotes/bacteroides_fragilis/genome/genome.fna.gz', checkIfExists: true) ])
                 input[2]  = Channel.of([ [ id:'test' ], file(params.nfcore_modules_testdata_base_path + 'genomics/homo_sapiens/genome/genome.annotated_intervals.tsv', checkIfExists: true) ])
-                input[3]  = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'Amanita_rubescens/assembly/gfAmaRube1_pretext.agp', checkIfExists: true) ])
-                input[4]  = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'Undibacterium_unclassified/analysis/full_table.tsv', checkIfExists: true) ])
-                input[5]  = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'resources/genomenote/ancestral_data/Merian_elements_full_table.tsv', checkIfExists: true) ])
-                input[6]  = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'resources/genomenote/ancestral_data/buscopainter_complete_location.tsv', checkIfExists: true) ])
-                input[7]  = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'resources/genomenote/ancestral_data/GCA_963859965.1_busco_full_table.tsv', checkIfExists: true) ])
+                input[3]  = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Amanita_rubescens/assembly/gfAmaRube1_pretext.agp', checkIfExists: true) ])
+                input[4]  = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Undibacterium_unclassified/analysis/full_table.tsv', checkIfExists: true) ])
+                input[5]  = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'resources/genomenote/ancestral_data/Merian_elements_full_table.tsv', checkIfExists: true) ])
+                input[6]  = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'resources/genomenote/ancestral_data/buscopainter_complete_location.tsv', checkIfExists: true) ])
+                input[7]  = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'resources/genomenote/ancestral_data/GCA_963859965.1_busco_full_table.tsv', checkIfExists: true) ])
                 input[8]  = Channel.of([ [ id:'test' ], file(params.nfcore_modules_testdata_base_path + 'genomics/sarscov2/genome/genome.sizes', checkIfExists: true) ])
                 input[9]  = Channel.of([ [ id:'test' ], file(params.nfcore_modules_testdata_base_path + 'genomics/sarscov2/genome/bed/test2.bed', checkIfExists: true) ])
-                input[10] = Channel.of([ [ id:'test' ], file(params.modules_testdata_base_path + 'Allolobophora_molleri/analysis/sorted.bed', checkIfExists: true) ])
+                input[10] = Channel.of([ [ id:'test' ], file(params.sanger_testdata_base_path + 'Allolobophora_molleri/analysis/sorted.bed', checkIfExists: true) ])
+                input[11] = Channel.of([ [ id:'test' ], [] ])
+                input[12] = ''
                 """
             }
         }

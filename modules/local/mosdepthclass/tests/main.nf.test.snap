@@ -22,14 +22,14 @@
                     [
                         "MOSDEPTHCLASS",
                         "mosdepth",
-                        ""
+                        "0.3.14"
                     ]
                 ],
                 "3": [
                     [
                         "MOSDEPTHCLASS",
                         "gzip",
-                        "Apple 479"
+                        "1.14"
                     ]
                 ],
                 "class_regions_bed": [
@@ -52,22 +52,22 @@
                     [
                         "MOSDEPTHCLASS",
                         "gzip",
-                        "Apple 479"
+                        "1.14"
                     ]
                 ],
                 "versions_mosdepth": [
                     [
                         "MOSDEPTHCLASS",
                         "mosdepth",
-                        ""
+                        "0.3.14"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-11-12T22:07:12.649814",
+        "timestamp": "2026-11-30T14:24:06.68226",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.04.6"
+            "nextflow": "26.04.0"
         }
     }
 }

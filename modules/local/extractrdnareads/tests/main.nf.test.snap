@@ -1,0 +1,59 @@
+{
+    "sarscov2 - gff_bam - stub": {
+        "content": [
+            {
+                "0": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.rdna_reads.fastq.gz:md5,68b329da9893e34099c7d8ad5cb9c940"
+                    ]
+                ],
+                "1": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.rdna_regions.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "2": [
+                    [
+                        "EXTRACTRDNAREADS",
+                        "samtools",
+                        "1.20"
+                    ]
+                ],
+                "bed": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.rdna_regions.bed:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "reads": [
+                    [
+                        {
+                            "id": "test"
+                        },
+                        "test.rdna_reads.fastq.gz:md5,68b329da9893e34099c7d8ad5cb9c940"
+                    ]
+                ],
+                "versions_extractrdnareads": [
+                    [
+                        "EXTRACTRDNAREADS",
+                        "samtools",
+                        "1.20"
+                    ]
+                ]
+            }
+        ],
+        "timestamp": "2026-11-30T14:22:09.806326",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.04.0"
+        }
+    }
+}

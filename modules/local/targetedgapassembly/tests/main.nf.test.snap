@@ -8,7 +8,8 @@
                             "id": "test"
                         },
                         [
-                            
+
+
                         ],
                         "test_patches_manifest.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
@@ -27,13 +28,21 @@
                         "1.5.7"
                     ]
                 ],
+                "3": [
+                    [
+                        "TARGETEDGAPASSEMBLY",
+                        "mindthegap",
+                        "2.3.0"
+                    ]
+                ],
                 "manifest": [
                     [
                         {
                             "id": "test"
                         },
                         [
-                            
+
+
                         ],
                         "test_patches_manifest.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
@@ -51,13 +60,20 @@
                         "abpoa",
                         "1.5.7"
                     ]
+                ],
+                "versions_mindthegap": [
+                    [
+                        "TARGETEDGAPASSEMBLY",
+                        "mindthegap",
+                        "2.3.0"
+                    ]
                 ]
             }
         ],
-        "timestamp": "2026-09-21T06:45:51.062617",
+        "timestamp": "2026-11-30T14:24:41.065678",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.04.6"
+            "nextflow": "26.04.0"
         }
     }
 }
