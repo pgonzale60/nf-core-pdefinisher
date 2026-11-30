@@ -44,7 +44,7 @@ DF5120,/path/to/curated.fa.gz,/path/to/asm.p_utg.gfa.gz,/path/to/end_clusters,I;
 ### Running the Pipeline
 
 ```bash
-nextflow run nf-core/pdefinisher \
+nextflow run pgonzale60/nf-core-pdefinisher \
    -profile singularity \
    --input samplesheet.csv \
    --telomere_repeat 'TTAGGC' \
@@ -56,6 +56,8 @@ Optional parameters:
 - `--telomere_repeat`: Canonical telomeric monomer repeat (default: `'TTAGGC'`).
 - `--chromosomes`: Optional comma-separated list of primary chromosomes to restrict curation to (default: auto-detected from the assembly).
 - `--curation_policy`: Path to custom JSON curation policy (default: `assets/curation_policy.json`).
+
+See [release validation](docs/release_validation.md) for a small installation test, the DF5120 benchmark inputs and expected outputs, and delivery verification commands.
 
 ## Recon + motif only
 

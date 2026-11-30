@@ -1,29 +1,23 @@
 {
     "@context": [
-        "https://w3id.org/ro/crate/1.2/context",
-        {
-            "GithubService": "https://w3id.org/ro/terms/test#GithubService",
-            "JenkinsService": "https://w3id.org/ro/terms/test#JenkinsService",
-            "PlanemoEngine": "https://w3id.org/ro/terms/test#PlanemoEngine",
-            "TestDefinition": "https://w3id.org/ro/terms/test#TestDefinition",
-            "TestInstance": "https://w3id.org/ro/terms/test#TestInstance",
-            "TestService": "https://w3id.org/ro/terms/test#TestService",
-            "TestSuite": "https://w3id.org/ro/terms/test#TestSuite",
-            "TravisService": "https://w3id.org/ro/terms/test#TravisService",
-            "definition": "https://w3id.org/ro/terms/test#definition",
-            "engineVersion": "https://w3id.org/ro/terms/test#engineVersion",
-            "instance": "https://w3id.org/ro/terms/test#instance",
-            "resource": "https://w3id.org/ro/terms/test#resource",
-            "runsOn": "https://w3id.org/ro/terms/test#runsOn"
-        }
+        "https://w3id.org/ro/crate/1.3/context",
+        "https://w3id.org/ro/terms/test"
     ],
     "@graph": [
         {
             "@id": "./",
             "@type": "Dataset",
+            "conformsTo": [
+                {
+                    "@id": "https://w3id.org/workflowhub/workflow-ro-crate/1.1"
+                },
+                {
+                    "@id": "https://w3id.org/ro/wftest/0.2"
+                }
+            ],
             "creativeWorkStatus": "Stable",
-            "datePublished": "2026-10-17T12:51:50+00:00",
-            "description": "# nf-core/pdefinisher\n\n[![Nextflow](https://img.shields.io/badge/version-%E2%89%A526.04.0-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)\n[![nf-core template version](https://img.shields.io/badge/nf--core_template-3.5.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/3.5.2)\n\n## Introduction\n\n**nf-core/pdefinisher** is a bioinformatics pipeline for **automated T2T finishing, gap resolution, and programmed DNA elimination (PDE) analysis** in species undergoing chromatin diminution.\n\nIn species with PDE, mixed germline/somatic sequencing libraries produce complex assembly bifurcations at germline-soma elimination boundaries, internal scaffold gaps across eliminated satellites, uncapped neo-telomeric chromosome ends, and unplaced germline-restricted sequences (GRS). `nf-core/pdefinisher` automates the end-to-end finishing, curation, and validation of these assemblies from a draft genome FASTA and long-read sequencing data (PacBio HiFi / ONT).\n\n### Pipeline Architecture\n\n1. **`PDE_RECONNAISSANCE`** \u2014 Parallel evidence collection on the input assembly:\n   - Long-read alignment (`minimap2`), read-depth profiling (`mosdepth`), structural variant calling (`Sniffles2`), neo-telomere breakpoint detection (`DELFIES`), ribosomal DNA profiling (`barrnap`), tandem repeat masking (`RED`), and unplaced-to-chromosome whole-genome alignment.\n   - Putative Germline-Restricted Sequence (`IDENTIFYPUTATIVEGRS`) classification from multi-modal coverage, telomere, and somatic/germline read signatures.\n2. **`CURATIONSYNTHESIS`** \u2014 Automated synthesis of evidence into an explicit curation plan (`curation_plan.json`) identifying scaffold gaps, uncapped chromosome terminals, rDNA array fractures, and trans-chromosomal germline links.\n3. **`CURATION_RESOLUTION`** \u2014 Targeted local de novo assembly and graph walking:\n   - `TARGETEDGAPASSEMBLY`: Local `hifiasm` assembly and graph bridging across internal scaffold gaps.\n   - `TELOMEREWALKER`: Iterative long-read walking and capping of uncapped chromosome ends to telomere-to-telomere (T2T) or neo-telomeric termination.\n   - `RDNACASSETTERESOLVER` & `TRANSCHROMOSOMALLINKRESOLVER`: Resolution of rDNA array boundaries and germline-bridged chromosome ends.\n4. **`ASSEMBLY_SURGERY`** \u2014 Deterministic AGP and FASTA reconstruction (`CURATIONAGPGENERATOR`) governed by declarative policy thresholds (`assets/curation_policy.json`).\n5. **`CURATION_EVALUATION` & `CURATION_VALIDATION`** \u2014 Post-surgery audit of gap closures, telomere extensions, read-support verification, and multi-evidence somatic/germline architecture classification (`CURATIONSUMMARY`).\n6. **`PDE_CURATED_VALIDATION`** \u2014 Independent re-alignment (`minimap2`), coverage (`mosdepth`), neo-telomere (`DELFIES`), and GRS validation on the final curated assembly.\n\n## Usage\n\n### Samplesheet Input\n\nPrepare a comma-separated `samplesheet.csv` with your sample ID, input draft assembly FASTA, and long reads (FASTA/FASTQ):\n\n```csv\nsample,assembly,reads\noscheius_onirici,/path/to/draft_assembly.fasta.gz,/path/to/hifi_reads.fasta.gz\n```\n\n### Running the Pipeline\n\n```bash\nnextflow run nf-core/pdefinisher \\\n   -profile singularity \\\n   --input samplesheet.csv \\\n   --telomere_repeat 'TTAGGC' \\\n   --outdir ./results\n```\n\nOptional parameters:\n\n- `--telomere_repeat`: Canonical telomeric monomer repeat (default: `'TTAGGC'`).\n- `--chromosomes`: Optional comma-separated list of primary chromosomes to restrict curation to (default: auto-detected from the assembly).\n- `--curation_policy`: Path to custom JSON curation policy (default: `assets/curation_policy.json`).\n\n## Recon + motif only\n\nTo run GRS definition, DELFIES and motif discovery without assembly surgery:\n\n```bash\nnextflow run recon_motif.nf --input samplesheet.csv --outdir results\n```\n\n## Credits\n\n`nf-core/pdefinisher` was originally written by **Pablo M. Gonzalez de la Rosa** (Wellcome Sanger Institute).\n\n## Citations\n\nIf you use `nf-core/pdefinisher` for your analysis, please cite it using the metadata in [`CITATION.cff`](CITATION.cff) and see [`CITATIONS.md`](CITATIONS.md) for the full list of tools used by the pipeline.\n",
+            "datePublished": "2026-11-30T06:05:03+00:00",
+            "description": "# nf-core/pdefinisher\n\n[![Nextflow](https://img.shields.io/badge/version-%E2%89%A526.04.0-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)\n[![nf-core template version](https://img.shields.io/badge/nf--core_template-3.5.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/3.5.2)\n\n## Introduction\n\n**nf-core/pdefinisher** is a bioinformatics pipeline for **automated T2T finishing, gap resolution, and programmed DNA elimination (PDE) analysis** in species undergoing chromatin diminution.\n\nIn species with PDE, mixed germline/somatic sequencing libraries produce complex assembly bifurcations at germline-soma elimination boundaries, internal scaffold gaps across eliminated satellites, uncapped neo-telomeric chromosome ends, and unplaced germline-restricted sequences (GRS). `nf-core/pdefinisher` automates the end-to-end finishing, curation, and validation of these assemblies from a draft genome FASTA and long-read sequencing data (PacBio HiFi / ONT).\n\n### Pipeline Architecture\n\n1. **`PDE_RECONNAISSANCE`** — Parallel evidence collection on the input assembly:\n   - Long-read alignment (`minimap2`), read-depth profiling (`mosdepth`), structural variant calling (`Sniffles2`), neo-telomere breakpoint detection (`DELFIES`), ribosomal DNA profiling (`barrnap`), tandem repeat masking (`RED`), and unplaced-to-chromosome whole-genome alignment.\n   - Putative Germline-Restricted Sequence (`IDENTIFYPUTATIVEGRS`) classification from multi-modal coverage, telomere, and somatic/germline read signatures.\n2. **`CURATIONSYNTHESIS`** — Automated synthesis of evidence into an explicit curation plan (`curation_plan.json`) identifying scaffold gaps, uncapped chromosome terminals, rDNA array fractures, and trans-chromosomal germline links.\n3. **`CURATION_RESOLUTION`** — Targeted local de novo assembly and graph walking:\n   - `TARGETEDGAPASSEMBLY`: Local `hifiasm` assembly and graph bridging across internal scaffold gaps.\n   - `TELOMEREWALKER`: Iterative long-read walking and capping of uncapped chromosome ends to telomere-to-telomere (T2T) or neo-telomeric termination.\n   - `RDNACASSETTERESOLVER` & `TRANSCHROMOSOMALLINKRESOLVER`: Resolution of rDNA array boundaries and germline-bridged chromosome ends.\n4. **`ASSEMBLY_SURGERY`** — Deterministic AGP and FASTA reconstruction (`CURATIONAGPGENERATOR`) governed by declarative policy thresholds (`assets/curation_policy.json`).\n5. **`CURATION_EVALUATION` & `CURATION_VALIDATION`** — Post-surgery audit of gap closures, telomere extensions, read-support verification, and multi-evidence somatic/germline architecture classification (`CURATIONSUMMARY`).\n6. **`PDE_CURATED_VALIDATION`** — Independent re-alignment (`minimap2`), coverage (`mosdepth`), neo-telomere (`DELFIES`), and GRS validation on the final curated assembly.\n\n## Usage\n\n### Samplesheet Input\n\nProvide one row per sample in a CSV or TSV. For BAM-based curation, supply the assembly and reads aligned to that exact assembly:\n\n```csv\nsample,assembly,bam,bai,chromosomes,assembly_name\noscheius_onirici,/path/to/curated.fa.gz,/path/to/hifi.bam,/path/to/hifi.bam.bai,I;II;III;IV;V;X,nxOscOnir1.1\n```\n\nFor graph-based curation, supply the whole-genome primary Hifiasm GFA, phased telomere-family archive, and nuclear chromosome names:\n\n```csv\nsample,assembly,gfa,end_archive,chromosomes\nDF5120,/path/to/curated.fa.gz,/path/to/asm.p_utg.gfa.gz,/path/to/end_clusters,I;II;III;IV;V;X\n```\n\n### Running the Pipeline\n\n```bash\nnextflow run pgonzale60/nf-core-pdefinisher \\\n   -profile singularity \\\n   --input samplesheet.csv \\\n   --telomere_repeat 'TTAGGC' \\\n   --outdir ./results\n```\n\nOptional parameters:\n\n- `--telomere_repeat`: Canonical telomeric monomer repeat (default: `'TTAGGC'`).\n- `--chromosomes`: Optional comma-separated list of primary chromosomes to restrict curation to (default: auto-detected from the assembly).\n- `--curation_policy`: Path to custom JSON curation policy (default: `assets/curation_policy.json`).\n\nSee [release validation](docs/release_validation.md) for a small installation test, the DF5120 benchmark inputs and expected outputs, and delivery verification commands.\n\n## Recon + motif only\n\nTo run mosdepth coverage, DELFIES S2G, GRS segment definition and CBM motif discovery without assembly surgery, rDNA assembly, read fishing or softclip analysis:\n\n```bash\nnextflow run recon_motif.nf --input samplesheet.csv --outdir results\n```\n\n## Package a reviewed assembly\n\nRun `python3 scripts/package_reviewed_assembly.py --help` to package an accepted\nFASTA without editing it. The package contains the original FASTA, AGP, component\nFASTA, an end inventory, unresolved join coordinates, and checksums. The script\nverifies that the AGP and components reconstruct the input sequence. Components\nare slices of the reviewed FASTA. An optional reviewed recipe can preserve source\ngraph and read evidence if its expected FASTA checksum matches.\n\n## Graph-based curation\n\nThe main workflow runs `gfapdefinisher` for rows with `gfa` and `end_archive`. Run it with an environment that provides Python 3, `gfapdefinisher`, minimap2, and seqkit. Set `--gfapdefinisher` to select a specific installed executable. The archive is the output directory of the telomeric read clustering workflow. Optional samplesheet columns are `raw_gfa`, `tiara`, `barrnap`, `ont_reads`, `ont_paf`, `raw_ont_paf`, `hifi_reads`, and `graph_recipe`. The `ont_paf` alignments must use the primary unitig graph as the reference. Supply `raw_ont_paf` to reuse alignments to `raw_gfa`. A reviewed recipe can draw sequence from the raw GFA, the curated FASTA, and original HiFi or ONT reads.\n\n`gfapdefinisher` proposes paths from the graph. The workflow projects telomere-family consensuses onto both graphs and the curated assembly, records competing placements, and retains local haplotype patterns and original molecule IDs. It passes the [phased-end evidence bundle](docs/phased_end_evidence.md) to executables that support `--end-evidence`. With a compatible executable and `raw_gfa`, it also searches the raw graph. The search uses `raw_ont_paf` when supplied, or aligns the supplied ONT reads to the raw graph. The resulting `graph/end_candidates.json` separates phased families, one-sided anchors and molecules that span the proposed junction. It retains competing placements and rDNA linkage evidence.\n\nWithout `graph_recipe`, the workflow delivers the curated FASTA with an AGP and the candidate report. With a recipe alone, it verifies and replays the reviewed nuclear assembly and retains curated records outside the recipe, such as the mitochondrial scaffold. With a recipe and `graph_approvals`, it retains the curated assembly and applies only the approved terminal slices. The workflow round-trips the delivery FASTA against its component AGP. BAM-based surgery runs for rows with BAM input alone.\n\nThe graph route publishes mitochondrial records such as `scaffold_MT` to `mitochondrial_assembly/<sample>.mitochondrial.fasta`. The nuclear FASTA, AGP and component FASTA are published together in `curated_assembly/`.\n\nTo collect both sources of proposals for the same sample, supply `assembly_name` and a BAM aligned to the input curated FASTA on the graph row. The BAM resolvers run before surgery and contribute their blueprint and manifests to `curation_edit_plan.json`. The plan records curated-reference coordinates, competing graph placements, and the decision for each proposal. Optional motif discovery uses the same input FASTA and BAM coordinates.\n\n### Approve graph closures per chromosome end\n\nWith a `graph_recipe`, set `graph_approvals` to approve individual chromosome-end closures. Use `evidence/graph_end_proposals.tsv` for the reference placement and `graph/end_candidates.json` for the spanning molecules. Each approval names the graph `end_id`, curated `record`, `side` and alignment `strand`, chosen `port`, supporting `molecule_ids`, and inward anchor. The anchor has a length `bp` of at least 30 bases and a SHA-256 of its sequence oriented from the end inward. Use optional `inward_anchor.start` for the anchor's zero-based start on the forward curated sequence when the approved splice replaces existing terminal bases. By default it uses the outermost `bp` bases. The approval file is bound to the curated reference, primary GFA and reviewed recipe by their SHA-256 digests.\n\n```json\n{\n  \"version\": 1,\n  \"reference_sha256\": \"<curated reference SHA-256>\",\n  \"graph_sha256\": \"<primary GFA SHA-256>\",\n  \"recipe_sha256\": \"<recipe SHA-256>\",\n  \"closures\": [\n    {\n      \"end_id\": \"S:5p\",\n      \"record\": \"I\",\n      \"side\": \"5p\",\n      \"strand\": \"+\",\n      \"port\": \"u+\",\n      \"molecule_ids\": [\"read1\"],\n      \"inward_anchor\": { \"bp\": 100, \"sha256\": \"<SHA-256 of the oriented anchor>\" }\n    }\n  ]\n}\n```\n\nAn approval requires typed spanning evidence. At least one of the listed molecules must distinguish the chosen port from its competitors. The chosen port must match the outward-facing source of the reviewed end, and the anchor must occur once in both the curated and reviewed chromosome. The workflow copies only the sequence outside the validated anchor from the recipe. It preserves the rest of the curated assembly and flags withheld and unapproved ends in `curation_edit_plan.json` and `curated_end_review.tsv`. An empty `closures` list keeps all curated ends. Independently approved HiFi patches still apply to compatible gaps outside the replaced reference intervals.\n\n### Approve HiFi gap patches\n\nReview `evidence/hifi_gap_patches.json` and the sequence payloads in `evidence/hifi_patch_sequences.fasta`. On the next run, set the samplesheet column `hifi_patch_approvals` to a JSON file containing the curated reference checksum and the IDs and sequence checksums you approve. Copy these values from the gap-patch report. Run with `-resume` to reuse the BAM resolver tasks.\n\n```json\n{\n  \"version\": 1,\n  \"reference_sha256\": \"<curated reference file SHA-256>\",\n  \"patches\": [{ \"gap_id\": \"CARD-02\", \"patch_sha256\": \"<approved patch sequence SHA-256>\" }]\n}\n```\n\nThe workflow applies approved patches after any reviewed graph replay. A patch must target an internal N-gap in the curated reference. At least one resolver-reported flank must uniquely anchor the locus in each assembly, and both flanks must delimit an intact gap in the accepted assembly in the expected order and orientation. The workflow records patches that are already present or withheld, including attempts to replace accepted graph sequence, anchored rDNA placeholders, or unresolved satellite ports. The final FASTA and AGP include the applied patches, and the assembly plan records their source and final coordinates.\n\nThe graph evidence bundle includes `curated_end_review.tsv`, `graph_end_proposals.tsv`, and `family_placements.tsv`. `sequence_gaps.tsv` records both linkage and missing sequence. For an anchored rDNA array the flanking connection is supported, while the sequence and copy order within the array remain unresolved. `unresolved_joins.tsv` records gaps with unresolved or unassessed linkage, including tandem repeats with competing distal placements.\n\n## Audit chromosome ends on a curated assembly\n\n`scripts/audit_chromosome_ends.py` takes a curated FASTA, a matching indexed long-read\nBAM, and SatelliteProfiler arrays and family monomers. Use `--help` for the required\nchromosome names, telomere motif, and optional DELFIES and graph inputs. The script\nrequires Python with pysam and reports in the input assembly's coordinates.\n\n`ends.tsv` lists physical tip tracts, read support, gaps in the end window, and\nplaces to review. `end_repeat_links.tsv` gives the replicated diagnostic sequence\nfootprint at each end. `repeat_families.tsv` counts ends with anchored molecules\nfor the families in the supplied panel. A footprint measures bases observed on a\nread and provides a lower bound. `unplaced_ending_candidates.tsv` reports capped\nassembly or graph fragments sharing a repeat family. Candidate fragments may be\ncompatible with several ends. The evidence tables retain read or fragment IDs so\nthe underlying sequence can be inspected.\n\nThe audit writes reports only. The assembly, alignments, and graph remain inputs.\n\n## Credits\n\n`nf-core/pdefinisher` was originally written by **Pablo M. Gonzalez de la Rosa**.\n\n## Citations\n\nIf you use `nf-core/pdefinisher` for your analysis, please cite it using the metadata in [`CITATION.cff`](CITATION.cff) and see [`CITATIONS.md`](CITATIONS.md) for the full list of tools used by the pipeline.\n",
             "hasPart": [
                 {
                     "@id": "main.nf"
@@ -41,7 +35,13 @@
                     "@id": "docs/images/"
                 },
                 {
+                    "@id": "lib/"
+                },
+                {
                     "@id": "modules/"
+                },
+                {
+                    "@id": "modules/local/"
                 },
                 {
                     "@id": "modules/nf-core/"
@@ -99,7 +99,7 @@
             },
             "mentions": [
                 {
-                    "@id": "#05ed3117-7ce8-4ae2-8e82-bd96257269c2"
+                    "@id": "#db346167-d84d-4ff5-ba56-448a57537577"
                 }
             ],
             "name": "nf-core/pdefinisher"
@@ -110,14 +110,9 @@
             "about": {
                 "@id": "./"
             },
-            "conformsTo": [
-                {
-                    "@id": "https://w3id.org/ro/crate/1.2"
-                },
-                {
-                    "@id": "https://w3id.org/workflowhub/workflow-ro-crate/1.0"
-                }
-            ]
+            "conformsTo": {
+                "@id": "https://w3id.org/ro/crate/1.3"
+            }
         },
         {
             "@id": "main.nf",
@@ -128,11 +123,11 @@
             ],
             "contributor": [
                 {
-                    "@id": "#8b9fd399-805e-4801-91d1-9503215d84c2"
+                    "@id": "#619415f7-4882-4a12-9c98-c5194413c0f3"
                 }
             ],
             "dateCreated": "",
-            "dateModified": "2026-10-17T19:51:50Z",
+            "dateModified": "2026-11-30T13:05:03Z",
             "dct:conformsTo": "https://bioschemas.org/profiles/ComputationalWorkflow/1.0-RELEASE/",
             "keywords": [
                 "nf-core",
@@ -152,10 +147,10 @@
             },
             "url": [
                 "https://github.com/nf-core/pdefinisher",
-                "https://nf-co.re/pdefinisher/1.1.0/"
+                "https://nf-co.re/pdefinisher/1.0.0/"
             ],
             "version": [
-                "1.1.0"
+                "1.0.0"
             ]
         },
         {
@@ -168,14 +163,23 @@
             "url": {
                 "@id": "https://www.nextflow.io/"
             },
-            "version": "!>=25.10.4"
+            "version": "!>=26.04.0"
         },
         {
-            "@id": "#05ed3117-7ce8-4ae2-8e82-bd96257269c2",
+            "@id": "https://w3id.org/workflowhub/workflow-ro-crate/1.1",
+            "@type": [
+                "CreativeWork",
+                "Profile"
+            ],
+            "name": "Workflow RO-Crate",
+            "version": "1.1"
+        },
+        {
+            "@id": "#db346167-d84d-4ff5-ba56-448a57537577",
             "@type": "TestSuite",
             "instance": [
                 {
-                    "@id": "#275d3f48-2b17-406e-8bd3-6ae1369d769f"
+                    "@id": "#ff6c7388-a7d0-48cb-8652-0894364104b1"
                 }
             ],
             "mainEntity": {
@@ -184,7 +188,16 @@
             "name": "Test suite for nf-core/pdefinisher"
         },
         {
-            "@id": "#275d3f48-2b17-406e-8bd3-6ae1369d769f",
+            "@id": "https://w3id.org/ro/wftest/0.2",
+            "@type": [
+                "CreativeWork",
+                "Profile"
+            ],
+            "name": "Workflow Testing RO-Crate",
+            "version": "0.2"
+        },
+        {
+            "@id": "#ff6c7388-a7d0-48cb-8652-0894364104b1",
             "@type": "TestInstance",
             "name": "GitHub Actions workflow for testing nf-core/pdefinisher",
             "resource": "repos/nf-core/pdefinisher/actions/workflows/nf-test.yml",
@@ -222,9 +235,19 @@
             "description": "Images for the documentation files"
         },
         {
+            "@id": "lib/",
+            "@type": "Dataset",
+            "description": "Groovy utility functions"
+        },
+        {
             "@id": "modules/",
             "@type": "Dataset",
             "description": "Modules used by the pipeline"
+        },
+        {
+            "@id": "modules/local/",
+            "@type": "Dataset",
+            "description": "Pipeline-specific modules"
         },
         {
             "@id": "modules/nf-core/",
@@ -313,7 +336,7 @@
             "url": "https://nf-co.re/"
         },
         {
-            "@id": "#8b9fd399-805e-4801-91d1-9503215d84c2",
+            "@id": "#619415f7-4882-4a12-9c98-c5194413c0f3",
             "@type": "Person",
             "name": "Pablo M. Gonzalez de la Rosa"
         }

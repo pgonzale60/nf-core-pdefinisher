@@ -23,6 +23,11 @@ launch directory. The bundle contains `samplesheet.csv`, `inputs/`,
 files beside the samplesheet. The manifest identifies the benchmark assembly,
 software revisions, file hashes and expected summary fields.
 
+The specimen's public [sequencing project](https://www.ncbi.nlm.nih.gov/bioproject/813105)
+and [reference assembly](https://www.ncbi.nlm.nih.gov/datasets/genome/GCA_932521415.1/)
+identify the biological source. The bundle manifest identifies the exact curated
+assembly, graphs, alignments and review inputs used for validation.
+
 Use the release checkout and its pinned graph runtime. Set `--gfapdefinisher` if
 the executable is provided at a custom path. The graph worker must be able to
 run it together with minimap2 and seqkit under the selected execution profile.
