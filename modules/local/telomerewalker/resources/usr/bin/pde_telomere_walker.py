@@ -755,7 +755,6 @@ def _handle_cap_with_unitig(chrom, terminus, card, step_spec, args, outdir, term
         distal_tract_bp = safe_int(card_evidence.get("distal_telomere_tract_bp", 0))
         distal_cl_id = card_evidence.get("distal_cluster_id")
         distal_reads = safe_int(card_evidence.get("distal_cluster_reads", 0))
-        is_unresolved_repeat = bool(card_evidence.get("unresolved_repeat_gap", False))
 
         cap_motif = rev_motif if terminus == "5p" else motif
         existing_tract = terminal_tract_region(
@@ -768,18 +767,10 @@ def _handle_cap_with_unitig(chrom, terminus, card, step_spec, args, outdir, term
                 repeats_to_add = max(15, overhang_needed // len(cap_motif))
                 overhang_seq = cap_motif * repeats_to_add
                 added_overhang = len(overhang_seq)
-                if is_unresolved_repeat:
-                    gap_seq = "N" * 100
-                    if terminus == "5p":
-                        net_seq = overhang_seq + gap_seq + net_seq
-                    else:
-                        net_seq = net_seq + gap_seq + overhang_seq
-                    added_overhang += 100
+                if terminus == "5p":
+                    net_seq = overhang_seq + net_seq
                 else:
-                    if terminus == "5p":
-                        net_seq = overhang_seq + net_seq
-                    else:
-                        net_seq = net_seq + overhang_seq
+                    net_seq = net_seq + overhang_seq
 
         prefix = "tip_unitig_ext" if action == "EXTEND_FROM_OVERHANG" else "unitig_cap"
         header_note = (
