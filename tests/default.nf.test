@@ -15,6 +15,13 @@ nextflow_pipeline {
         then {
             assert workflow.success
             assertAll(
+                {
+                    // Workflow and Nextflow versions can differ between runners.
+                    assert snapshot(
+                        new File("$outputDir/pipeline_info/nf_core_pdefinisher_software_mqc_versions.yml")
+                            .readLines().takeWhile { it != 'Workflow:' }.join('\n')
+                    ).match()
+                },
                 { assert new File("$outputDir/curated_assembly/synthetic.curated.fasta").length() > 0 },
                 { assert new File("$outputDir/curated_assembly/synthetic.validated.agp").length() > 0 },
                 { assert new File("$outputDir/curated_assembly/synthetic.components.fasta").length() > 0 },
