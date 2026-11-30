@@ -27,6 +27,7 @@ process CURATIONAGPGENERATOR {
     tuple val(meta), path("*.curated.agp"), emit: agp
     tuple val(meta), path("*.components.fasta"), emit: components_fasta
     tuple val(meta), path("*.curated.fasta"), emit: curated_fasta
+    tuple val(meta), path("*.mitochondrial.fasta"), optional: true, emit: mitochondrial_fasta
     tuple val(meta), path("*.haplotigs.fasta"), path("*.purged_rdna.fasta"), optional: true, emit: segregated_fastas
     tuple val(meta), path("*.curation_audit.tsv"), emit: audit
     tuple val(meta), path("*.curated.pde_segments.bed"), optional: true, emit: curated_pde_segments
@@ -46,7 +47,7 @@ process CURATIONAGPGENERATOR {
     def seg_arg     = pde_segments ? "--pde-segments \"${pde_segments}\"" : ""
     def red_arg     = red_bed ? "--red-bed \"${red_bed}\"" : ""
     """
-    # Tool: pde_generate_agp.py | Script-SHA: 2cab231cf35df090
+    # Tool: pde_generate_agp.py | Script-SHA: 76e580a86257ca26
     pde_generate_agp.py \\
         --blueprint "${blueprint_json}" \\
         --ref "${ref_fasta}" \\

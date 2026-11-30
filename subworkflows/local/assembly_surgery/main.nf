@@ -58,6 +58,7 @@ workflow ASSEMBLY_SURGERY {
     curated_agp          = ASMFORMATQC.out.agp
     components_fasta     = CURATIONAGPGENERATOR.out.components_fasta
     curated_fasta        = CURATIONAGPGENERATOR.out.curated_fasta
+    mitochondrial_fasta  = CURATIONAGPGENERATOR.out.mitochondrial_fasta
     segregated_fastas    = CURATIONAGPGENERATOR.out.segregated_fastas
     audit                = CURATIONAGPGENERATOR.out.audit
     curated_pde_segments = CURATIONAGPGENERATOR.out.curated_pde_segments
