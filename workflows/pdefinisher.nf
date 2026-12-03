@@ -5,6 +5,7 @@
 */
 include { AUTOMATED_PDE_CURATION } from '../subworkflows/local/automated_pde_curation/main'
 include { GRAPH_PREREQUISITES    } from '../subworkflows/local/graph_prerequisites/main'
+include { GRAPH_ONT_ALIGNMENT    } from '../subworkflows/local/graph_ont_alignment/main'
 include { GFAPDEFINISHER         } from '../modules/local/gfapdefinisher/main'
 include { CURATIONSUMMARY        } from '../modules/local/curationsummary/main'
 include { MULTIQC                } from '../modules/nf-core/multiqc/main'
@@ -51,16 +52,20 @@ workflow PDEFINISHER {
         cluster_script
     )
 
+    // Whole-genome ONT alignment runs in dedicated multi-CPU tasks; GFAPDEFINISHER only reads PAFs.
+    GRAPH_ONT_ALIGNMENT(graph_samples)
+
     def graph_input = graph_samples
         .map { delivery_meta, assembly, gfa, inputs, bam ->
             def raw_gfa = inputs.raw_gfa ? file(inputs.raw_gfa, checkIfExists: true) : []
-            def trailing_paths = ['ont_paf', 'raw_ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals', 'graph_approvals']
+            def trailing_paths = ['ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals', 'graph_approvals']
                 .collect { key -> inputs[key] ? file(inputs[key], checkIfExists: true) : [] }
             tuple(delivery_meta.id, !!bam, delivery_meta, assembly, gfa, raw_gfa, trailing_paths)
         }
         .join(GRAPH_PREREQUISITES.out.resolved, by: 0, failOnMismatch: true, failOnDuplicate: true)
-        .map { id, has_bam, delivery_meta, assembly, gfa, raw_gfa, trailing_paths, end_archive, tiara, barrnap ->
-            def inputs_for_sample = [delivery_meta, assembly, gfa, end_archive, raw_gfa, tiara, barrnap] + trailing_paths
+        .join(GRAPH_ONT_ALIGNMENT.out.pafs, by: 0, failOnMismatch: true, failOnDuplicate: true)
+        .map { id, has_bam, delivery_meta, assembly, gfa, raw_gfa, trailing_paths, end_archive, tiara, barrnap, ont_paf, raw_ont_paf ->
+            def inputs_for_sample = [delivery_meta, assembly, gfa, end_archive, raw_gfa, tiara, barrnap, ont_paf, raw_ont_paf] + trailing_paths
             tuple(id, has_bam, inputs_for_sample)
         }
 
