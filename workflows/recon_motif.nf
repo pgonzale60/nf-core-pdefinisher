@@ -22,7 +22,7 @@ workflow RECON_MOTIF_PIPELINE {
     ch_assembly = ch_samplesheet.map { meta, assembly, _bam, _bai -> tuple(meta, assembly) }
     ch_bam      = ch_samplesheet.map { meta, _assembly, bam, bai  -> tuple(meta, bam, bai) }
 
-    def val_chromosomes     = ch_samplesheet.map { meta, _assembly, _bam, _bai -> meta.chromosomes ?: (params.chromosomes ?: '') }.first()
+    def val_chromosomes     = params.chromosomes ?: ''
 
     PDE_RECONNAISSANCE_CORE (
         ch_assembly,

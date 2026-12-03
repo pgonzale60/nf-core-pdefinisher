@@ -19,7 +19,8 @@ process TELOCLIP_EXTRACT {
     task.ext.when == null || task.ext.when
 
     script:
-    def prefix = task.ext.prefix ?: "${meta.id}"
+    def prefix   = task.ext.prefix ?: "${meta.id}"
+    def eff_telo = meta.telomere_repeat ?: telomere_repeat
 
     """
     if [[ "${fasta}" == *.gz ]]; then
@@ -38,7 +39,7 @@ process TELOCLIP_EXTRACT {
             --ref-idx "\$fai" \\
             --min-clip 100 \\
             --max-break 50 \\
-            --motifs "${telomere_repeat}" \\
+            --motifs "${eff_telo}" \\
             - \\
         > "${prefix}.teloclip.sam"
 

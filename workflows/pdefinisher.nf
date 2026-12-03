@@ -83,8 +83,8 @@ workflow PDEFINISHER {
     //
     def policy_file = file(params.curation_policy ?: "${projectDir}/assets/curation_policy.json", checkIfExists: true)
 
-    def val_telomere_repeat = aligned_samples.map { meta, _assembly, _bam, _bai -> meta.telomere_repeat ?: (params.telomere_repeat ?: 'TTAGGC') }.first()
-    def val_chromosomes     = aligned_samples.map { meta, _assembly, _bam, _bai -> meta.chromosomes ?: (params.chromosomes ?: '') }.first()
+    def val_telomere_repeat = params.telomere_repeat ?: 'TTAGGC'
+    def val_chromosomes     = params.chromosomes ?: ''
 
     AUTOMATED_PDE_CURATION (
         ch_assembly,

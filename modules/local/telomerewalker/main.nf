@@ -34,6 +34,7 @@ process TELOMEREWALKER {
     def profile_arg = telomere_profile ? "--telomere-profile \"${telomere_profile}\"" : ""
     def unitigs_arg = telo_unitigs ? "--unitigs \"${telo_unitigs}\"" : ""
     def unplaced_arg = unplaced_paf ? "--unplaced-paf \"${unplaced_paf}\"" : ""
+    def eff_telo     = meta.telomere_repeat ?: telomere_repeat
 
     def blueprint_arg = blueprint_json ? "--blueprint \"${blueprint_json}\"" : ""
     """
@@ -46,7 +47,7 @@ process TELOMEREWALKER {
         ${unitigs_arg} \\
         ${unplaced_arg} \\
         ${chrom_arg} \\
-        --telo-motif "${telomere_repeat}" \\
+        --telo-motif "${eff_telo}" \\
         --sample "${prefix}" \\
         --outdir "${prefix}_telomere_extensions" \\
         --manifest "${prefix}_walker_manifest.tsv" \\
