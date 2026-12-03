@@ -122,3 +122,20 @@ def test_rdna_cassettes_are_not_repeated_on_their_arm(tmp_path):
     package(fasta, tmp_path / "package", {"II", "III"}, "TTAGGC", 3, assembly_plan=plan)
     gaps = [part for part in json.loads(plan.read_text())["objects"]["III"]["parts"] if "gap" in part]
     assert [part["gap"] for part in gaps] == ["rdna", "unknown"]
+
+
+def test_satellite_rich_fill_is_applied_and_an_arm_copy_is_withheld_with_the_measured_overlap(tmp_path):
+    satellite = seq(132) * 60
+    core = seq(300) + seq(8000)
+    # The fill's only shared sequence is telomere repeat: its satellite array is novel to the arm.
+    novel = CAP5 + satellite + seq(500)
+    # An inverted copy of the arm start is still a duplication.
+    copy = CAP5 + seq(500) + reverse_complement(core[:3000])
+    _, _, fills = run(tmp_path, {"I": core, "II": core}, walker=[("I", "5p", "EXTENDED", novel), ("II", "5p", "EXTENDED", copy)])
+    ok, dup = fills["bam:walker_manifest.tsv:1"], fills["bam:walker_manifest.tsv:2"]
+    assert ok["status"] == "applied"
+    assert ok["overlap"]["shared_kmer_fraction"] == 0.0 and ok["overlap"]["shared_regions"] == []
+    assert dup["reason"] == "sequence_already_present_on_arm"
+    assert 0.8 < dup["overlap"]["shared_kmer_fraction"] <= 1.0
+    (region,) = dup["overlap"]["shared_regions"]
+    assert region["source"] == "arm_after" and region["start"] < 100 and 2900 < region["end"] <= 3100
