@@ -16,9 +16,12 @@ process GFAPDEFINISHER {
     path edit_plan_script
     path hifi_patch_script
     path assessment_lib
+    path auto_approve_script
+    path auto_approve_policy
     val executable
+    val auto_approve
 
-    // Discovery runs (no recipe or approvals) publish graph_evidence only, never an unedited "curated" assembly.
+    // Discovery runs (no recipe, approvals or auto_approve) publish graph_evidence only, never an unedited "curated" assembly.
     output:
     tuple val(meta), path("${meta.id}.curated.fasta*"), optional: true, emit: curated_fasta
     tuple val(meta), path("${meta.id}.curated.agp"), optional: true, emit: curated_agp
@@ -35,6 +38,7 @@ process GFAPDEFINISHER {
         .collect { key, value -> "--${key.replace('_', '-')} \"${value}\"" }
         .join(' ')
     def bam_args = bam_evidence ? '--bam-evidence ' + bam_evidence.collect { "\"${it}\"" }.join(' ') : ''
+    def auto_args = auto_approve ? "--auto-approve --auto-approve-policy \"${auto_approve_policy}\"" : ''
     """
     PYTHONPATH="\$PWD" python3 "${handoff_script}" \\
         --curated "${assembly}" \\
@@ -45,7 +49,7 @@ process GFAPDEFINISHER {
         --gfapdefinisher "${executable}" \\
         --threads ${task.cpus} \\
         --outdir graph_evidence \\
-        ${inputs} ${bam_args}
+        ${inputs} ${bam_args} ${auto_args}
     if [[ -d graph_evidence/assembly ]]; then
         if [[ -f graph_evidence/assembly/assembly.fasta ]]; then
             ln graph_evidence/assembly/assembly.fasta "${meta.id}.curated.fasta"
@@ -63,7 +67,7 @@ process GFAPDEFINISHER {
 
     stub:
     def fasta_suffix = recipe || !assembly.name.endsWith('.gz') ? '' : '.gz'
-    def delivers = recipe || hifi_patch_approvals || graph_approvals
+    def delivers = recipe || hifi_patch_approvals || graph_approvals || auto_approve
     """
     mkdir graph_evidence
     touch graph_evidence/inputs.json

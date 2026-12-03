@@ -1,0 +1,19 @@
+{
+    "_comment": "Thresholds for --auto_approve drafts. Drafted approvals still pass every closure and patch veto. Settings lean towards proposing joins: a curator can revert a delivered join more easily than recover a missed one.",
+    "min_mapq": 20,
+    "min_scaffold_coverage": 0.5,
+    "allowed_statuses": ["unique", "preferred"],
+    "exclude_categories": [],
+    "min_distinguishing_molecules": 1,
+    "anchor_bp": 100,
+    "anchor_step_bp": 50,
+    "max_anchor_attempts": 200,
+    "cap_window_bp": 1000,
+    "cap_min_repeats": 3,
+    "recipe": {
+        "gap_bp": 100,
+        "bridge_anchor_bp": 100,
+        "cap_match_bp": 500,
+        "line_width": 60
+    }
+}

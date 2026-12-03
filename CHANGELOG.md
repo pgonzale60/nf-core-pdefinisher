@@ -19,6 +19,7 @@ First software release of nf-core/pdefinisher.
 - Per-species publishing now writes to `<species>/analysis/<assembly_name>/pdefinisher/<dir>`; new optional samplesheet column `assembly_name`, required when `per_species_outdir` is set (#35).
 - `recon_motif.nf` is the standalone recon + motif entry (assembly + BAM in; mosdepth outputs, CBM motifs and DELFIES S2G out); the reconnaissance core now runs `MOSDEPTHCLASS` and no longer runs `SOFTCLIPENDS`, and mosdepth outputs are published (#70).
 - Per-locus graph closure approvals (`graph_approvals` samplesheet column) bound to the reference, primary GFA, and recipe; approved closures supersede overlapping BAM end edits while approved HiFi gap patches keep their liftover checks (#127).
+- `--auto_approve` delivers graph rows in one pass: it drafts a finish-scaffold recipe, per-end closure approvals and HiFi patch approvals that still pass every existing veto, and records them with per-item decisions in `graph_evidence/evidence/` for replay (#160).
 
 ### Fixed
 

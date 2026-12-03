@@ -60,6 +60,18 @@
                     "default": "gfapdefinisher",
                     "description": "gfapdefinisher executable in the graph worker environment."
                 },
+                "auto_approve": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Deliver graph rows in one pass: draft the missing graph recipe, closure approvals and HiFi patch approvals from the evidence. Drafts pass the same vetoes as reviewed approvals and are written to graph_evidence/evidence/.",
+                    "fa_icon": "fas fa-check-double"
+                },
+                "auto_approve_policy": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "Path to the JSON thresholds used by --auto_approve.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
                 "telomere_repeat": {
                     "type": "string",
                     "default": "TTAGGC",
