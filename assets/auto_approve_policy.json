@@ -22,5 +22,16 @@
         "kmer": 31,
         "neighbourhood_bp": 100000,
         "max_shared_kmer_fraction": 0.2
+    },
+    "duplication_audit": {
+        "_comment": "Report-only audit of copy-number gains in the delivered nuclear assembly relative to the input. A run of at least min_bp whose delivered copy number (self-alignments, direct or inverted) exceeds its input copy number is flagged and attributed to the plan part that supplies it. Input runs at or above repeat_family_copies, terminal telomere tracts, telomere-motif runs and rDNA cassette fills are not flagged.",
+        "min_bp": 2000,
+        "min_alignment_bp": 1000,
+        "min_identity": 0.9,
+        "preset": "asm10",
+        "merge_gap_bp": 500,
+        "repeat_family_copies": 6,
+        "max_secondary": 50,
+        "telomere_fraction": 0.5
     }
 }

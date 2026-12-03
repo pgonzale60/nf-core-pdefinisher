@@ -1,0 +1,131 @@
+import json
+import random
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from duplication_audit import audit, load_settings
+from approved_hifi_patches import reverse_complement
+from package_reviewed_assembly import sha256
+
+pytestmark = pytest.mark.skipif(not shutil.which("minimap2"), reason="requires minimap2")
+SETTINGS = load_settings(ROOT / "assets/auto_approve_policy.json")
+MOTIF = "TTAGGC"
+RNG = random.Random(11)
+
+
+def seq(n):
+    return "".join(RNG.choices("ACGT", k=n))
+
+
+def fasta(path, records):
+    path.write_text("".join(f">{name}\n{sequence}\n" for name, sequence in records.items()))
+    return path
+
+
+def parts(*pieces):
+    """pieces: (source, record, length); returns assembly-plan parts tiling the record."""
+    out, offset = [], 0
+    for source, record, length in pieces:
+        out.append({"start": offset, "end": offset + length, "source": source, "record": record, "strand": "+",
+                    "source_start": 0, "source_end": length})
+        offset += length
+    return out
+
+
+def run(tmp_path, original, delivered, plan_parts):
+    source = fasta(tmp_path / "input.fa", original)
+    delivery = fasta(tmp_path / "delivery.fa", delivered)
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"objects": {name: {"parts": plan_parts[name]} for name in plan_parts}}))
+    out = tmp_path / "out"
+    out.mkdir()
+    summary = audit(source, delivery, plan, None, set(original), MOTIF, SETTINGS, 2, out)
+    return summary, json.loads((out / "duplication_audit.json").read_text())
+
+
+def chromosome():
+    return seq(30000)
+
+
+def test_introduced_direct_duplication_is_flagged_and_attributed(tmp_path):
+    left, copied, right, fill_tail = seq(20000), seq(5000), seq(20000), seq(3000)
+    original = {"I": left + copied + right, "II": seq(15000)}
+    fill = copied + fill_tail
+    delivered = {"I": left + copied + right + fill, "II": original["II"]}
+    plan = {"I": parts(("reference", "I", len(original["I"])), ("telomere_walker", "I:3p", len(fill))),
+            "II": parts(("reference", "II", 15000))}
+    summary, document = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 1
+    assert summary["bp"] == pytest.approx(5000, abs=300)
+    assert list(summary["per_edit"]) == ["telomere_walker:I:3p"]
+    introduced = next(seg for seg in document["segments"] if seg["role"] == "introduced")
+    assert introduced["relations"] == ["direct_same_record"]
+    assert introduced["start"] >= len(original["I"])
+    assert {seg["role"] for seg in document["segments"]} == {"introduced", "retained_copy"}
+
+
+def test_introduced_foldback_is_flagged_across_chromosomes(tmp_path):
+    arm, tail = seq(8000), seq(30000)
+    original = {"I": seq(20000) + arm + seq(10000), "II": tail}
+    fold = reverse_complement(arm)
+    delivered = {"I": original["I"], "II": tail + fold}
+    plan = {"I": parts(("reference", "I", len(original["I"]))),
+            "II": parts(("reference", "II", len(tail)), ("finish", "scaffold_1", len(fold)))}
+    summary, document = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 1
+    assert summary["per_edit"]["finish:scaffold_1"]["bp"] == pytest.approx(8000, abs=300)
+    introduced = next(seg for seg in document["segments"] if seg["role"] == "introduced")
+    assert introduced["relations"] == ["inverted_cross_record"]
+
+
+def test_repeats_already_in_the_input_are_not_flagged(tmp_path):
+    unit, satellite = seq(400), None
+    satellite = unit * 40
+    dispersed = seq(6000)
+    original = {"I": seq(15000) + satellite + seq(10000) + dispersed + seq(8000) + dispersed + seq(5000),
+                "II": seq(12000) + satellite[: 400 * 12] + seq(5000)}
+    # The delivery keeps every repeat as it was and only extends a chromosome end with new sequence.
+    delivered = {"I": original["I"] + seq(4000), "II": original["II"]}
+    plan = {"I": parts(("reference", "I", len(original["I"])), ("telomere_walker", "I:3p", 4000)),
+            "II": parts(("reference", "II", len(original["II"])))}
+    summary, document = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 0
+    assert document["segments"] == []
+
+
+def test_telomere_tract_is_not_a_duplication(tmp_path):
+    cap = MOTIF * 400
+    original = {"I": seq(20000), "II": seq(20000)}
+    delivered = {"I": original["I"] + cap, "II": original["II"] + cap}
+    plan = {name: parts(("reference", name, 20000), ("telomere_walker", f"{name}:3p", len(cap))) for name in delivered}
+    summary, _ = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 0
+
+
+def test_report_only_attribution_without_plan(tmp_path):
+    block = seq(6000)
+    original = {"I": seq(10000) + block + seq(10000)}
+    delivered = {"I": original["I"] + block}
+    source = fasta(tmp_path / "input.fa", original)
+    delivery = fasta(tmp_path / "delivery.fa", delivered)
+    out = tmp_path / "out"
+    out.mkdir()
+    summary = audit(source, delivery, None, None, {"I"}, MOTIF, SETTINGS, 2, out)
+    assert summary["count"] == 1 and list(summary["per_edit"]) == ["unattributed"]
+    assert sha256(delivery) == json.loads((out / "duplication_audit.json").read_text())["delivery_sha256"]
+
+
+def test_third_copy_of_an_input_duplicate_is_flagged(tmp_path):
+    repeat = seq(6000)
+    original = {"I": seq(12000) + repeat + seq(9000) + repeat + seq(9000)}
+    fill = repeat + seq(2500)
+    delivered = {"I": original["I"] + fill}
+    plan = {"I": parts(("reference", "I", len(original["I"])), ("hifi_gap_patch", "gap_7", len(fill)))}
+    summary, _ = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 1
+    assert list(summary["per_edit"]) == ["hifi_gap_patch:gap_7"]

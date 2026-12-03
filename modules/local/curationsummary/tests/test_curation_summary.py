@@ -205,6 +205,10 @@ class TestCurationSummary(unittest.TestCase):
                 json.dump(assessment, handle)
             self.assertEqual(sample_from_assessment_path(path), "graph_only")
             graph_only = parse_assessment_record("graph_only", load_scorecard(path))
+            assessment["introduced_duplications"] = {"count": 2, "bp": 7300, "per_edit": {"telomere_walker:I:5p": {"count": 2, "bp": 7300}}}
+            with open(path, "w") as handle:
+                json.dump(assessment, handle)
+            with_dups = parse_assessment_record("graph_only", load_scorecard(path))
         bam_only = parse_sample_record(self.sample_sc_with_elim)
         samples = [bam_only, graph_only]
 
@@ -220,6 +224,9 @@ class TestCurationSummary(unittest.TestCase):
         self.assertTrue(graph_only["is_finished_gold"])
         self.assertEqual(graph_only["evidence_route"], "graph")
         self.assertEqual(bam_only["evidence_route"], "bam")
+        # An assessment without the audit leaves the column unavailable; with it the count and bp are carried.
+        self.assertIsNone(graph_only["introduced_duplications"])
+        self.assertEqual((with_dups["introduced_duplications"], with_dups["introduced_duplication_bp"]), (2, 7300))
 
         # BAM / pre-curation metrics are unavailable for the graph sample, not zero.
         for key in ("pre_t2t_pct", "baseline_gaps", "pre_total_bp", "delta_bp", "mathematically_conserved", "core_span_bp"):
@@ -238,6 +245,9 @@ class TestCurationSummary(unittest.TestCase):
         self.assertEqual(rows["graph_only"][headers.index("pre_t2t_pct")], "NA")
         self.assertEqual(rows["graph_only"][headers.index("evidence_route")], "graph")
         self.assertIn("`graph_only`", generate_markdown_report("TEST_COHORT", agg, samples))
+        dup_tsv = generate_tsv_table([with_dups]).splitlines()
+        self.assertEqual(dup_tsv[1].split("\t")[dup_tsv[0].split("\t").index("introduced_duplication_bp")], "7300")
+        self.assertIn("| 2 / 7,300 |", generate_markdown_report("TEST_COHORT", compute_cohort_aggregates([with_dups]), [with_dups]))
 
     def test_satellite_scaffold_junctions_reported_apart_from_baseline_gaps(self):
         cap5, cap3, core = "GCCTAA" * 20, "TTAGGC" * 20, "ACGT" * 50

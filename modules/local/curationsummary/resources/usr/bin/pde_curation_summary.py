@@ -266,6 +266,7 @@ def parse_sample_record(sc):
     data["nuclear_gaps"] = gap.get("nuclear_gaps")
     data["gaps_outside_nuclear_scope"] = gap.get("gaps_outside_nuclear_scope")
     data["evidence_route"] = "bam"
+    data["introduced_duplications"] = data["introduced_duplication_bp"] = None
 
     data["tier"] = classify_tier(data)
     return data
@@ -303,7 +304,10 @@ def assessment_final_state(assessment):
     remaining_gaps = sum(len(group) for group in assessment["gaps"].values())
     remaining_non_rdna = len(assessment["unsupported_nuclear_gaps"])
     satellite_scaffold = len(assessment.get("satellite_scaffold_gaps", []))
+    duplications = assessment.get("introduced_duplications")
     return {
+        "introduced_duplications": duplications["count"] if duplications else None,
+        "introduced_duplication_bp": duplications["bp"] if duplications else None,
         "chromosomes_count": len(assessment["nuclear_chromosomes"]),
         "total_termini": total_termini,
         "post_capped": post_capped,
@@ -610,10 +614,10 @@ def generate_markdown_report(prefix, agg, samples_data):
     # 3. Master Scorecard Matrix Table
     md.append("### Per-Genome Curation Matrix\n")
     md.append(
-        "| Sample | Tier | Evidence | Chrs | Gaps (Pre &rarr; Post) | Gaps Res. (%) | Gapless? | T2T Termini | Ends (Germline/Somatic/Unresolved) | T2T Score (%) | Finished? | Uncapped Ends | Non-rDNA Delta (bp) | Total Delta (bp) | Conserved? |"
+        "| Sample | Tier | Evidence | Chrs | Gaps (Pre &rarr; Post) | Gaps Res. (%) | Gapless? | T2T Termini | Ends (Germline/Somatic/Unresolved) | T2T Score (%) | Finished? | Uncapped Ends | Non-rDNA Delta (bp) | Total Delta (bp) | Introduced Dups (n / bp) | Conserved? |"
     )
     md.append(
-        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: |"
+        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: |"
     )
 
     for s in sorted(samples_data, key=lambda x: (x["tier"], -x["post_t2t_pct"], x["remaining_non_rdna_gaps"])):
@@ -633,6 +637,7 @@ def generate_markdown_report(prefix, agg, samples_data):
         conserved_str = NA_MD if s["mathematically_conserved"] is None else ("Yes" if s["mathematically_conserved"] else "No")
         non_rdna_delta_str = _n(s["non_rdna_delta_bp"], "+,")
         delta_str = _n(s["delta_bp"], "+,")
+        dup_str = NA_MD if s["introduced_duplications"] is None else f"{s['introduced_duplications']} / {s['introduced_duplication_bp']:,}"
         ends_str = (
             f"{_n(s['germline_cap_termini'])}/{_n(s['somatic_boundary_termini'])}/{_n(s['unresolved_termini'])}"
         )
@@ -641,7 +646,7 @@ def generate_markdown_report(prefix, agg, samples_data):
             f"| `{s['sample']}` | {s['tier']} | {s['evidence_route']} | {s['chromosomes_count']} | "
             f"{gaps_str} | {_n(s['gap_resolution_pct'])}{'' if s['gap_resolution_pct'] is None else '%'} | {gapless_badge} | "
             f"{t2t_str} | {ends_str} | {t2t_score_str} | {finished_badge} | "
-            f"`{uncapped_str}` | {non_rdna_delta_str} | {delta_str} | {conserved_str} |"
+            f"`{uncapped_str}` | {non_rdna_delta_str} | {delta_str} | {dup_str} | {conserved_str} |"
         )
     md.append("")
     md.append("*\\*Note: `Yes* (1 rDNA)` indicates that all non-rDNA sequence is completely gapless, with only an expected 100 bp INSDC/ENA rDNA array sizing placeholder remaining. `n/a` marks BAM-derived or pre-curation metrics that the sample's evidence route does not provide.*\n")
@@ -834,6 +839,8 @@ def generate_tsv_table(samples_data):
         "unresolved_termini",
         "nuclear_gaps",
         "gaps_outside_nuclear_scope",
+        "introduced_duplications",
+        "introduced_duplication_bp",
     ]
 
     lines = ["\t".join(fields)]
