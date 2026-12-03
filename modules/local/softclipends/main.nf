@@ -21,8 +21,9 @@ process SOFTCLIPENDS {
     task.ext.when == null || task.ext.when
 
     script:
-    def args   = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.id}"
+    def args     = task.ext.args ?: ''
+    def prefix   = task.ext.prefix ?: "${meta.id}"
+    def eff_telo = meta.telomere_repeat ?: telomere_repeat
 
     """
     # Tool: pde_terminal_softclips.py | Script-SHA: e22b38679263028f
@@ -30,7 +31,7 @@ process SOFTCLIPENDS {
     pde_terminal_softclips.py \\
         --bam "${bam}" \\
         --assembly "${assembly}" \\
-        --motif "${telomere_repeat}" \\
+        --motif "${eff_telo}" \\
         --prefix "${prefix}" \\
         ${args}
     """

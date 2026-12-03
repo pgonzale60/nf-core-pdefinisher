@@ -18,8 +18,9 @@ process FILTERCHROMOSOMES {
     task.ext.when == null || task.ext.when
 
     script:
-    def prefix = task.ext.prefix ?: "${meta.id}"
-    def chr_str = meta.chromosomes ? meta.chromosomes : ((chr_names instanceof List) ? chr_names.join(",") : "${chr_names}")
+    def prefix     = task.ext.prefix ?: "${meta.id}"
+    def eff_chroms = meta.chromosomes ?: chr_names
+    def chr_str    = (eff_chroms instanceof List) ? eff_chroms.join(",") : "${eff_chroms}"
 
     """
     # Create pattern file for exact anchored header matching

@@ -19,9 +19,10 @@ process TELOMERICJUNCTIONPROFILER {
     task.ext.when == null || task.ext.when
 
     script:
-    def args   = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.id}"
+    def args        = task.ext.args ?: ''
+    def prefix      = task.ext.prefix ?: "${meta.id}"
     def delfies_arg = delfies_bed ? "--delfies-bed \"${delfies_bed}\"" : ""
+    def eff_telo    = meta.telomere_repeat ?: telomere_repeat
 
     """
     # Tool: pde_telomeric_junction_profiler.py | Script-SHA: 8e531d1f88821ef7
@@ -30,7 +31,7 @@ process TELOMERICJUNCTIONPROFILER {
         --ref "${ref_fasta}" \\
         ${delfies_arg} \\
         --policy "${policy_json}" \\
-        --motif "${telomere_repeat}" \\
+        --motif "${eff_telo}" \\
         --sample "${prefix}" \\
         --threads ${task.cpus} \\
         --output-json "${prefix}.telomeric_junctions.json" \\

@@ -18,12 +18,13 @@ process EXTRACTTELOMERICREADS {
     task.ext.when == null || task.ext.when
 
     script:
-    def args   = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: "${meta.id}"
+    def args     = task.ext.args ?: ''
+    def prefix   = task.ext.prefix ?: "${meta.id}"
+    def eff_telo = meta.telomere_repeat ?: telomere_repeat
 
     // Keep BAM-derived read order stable for assembly while BBDuk filters in parallel.
     """
-    fwd_repeat=\$(printf "%0.s${telomere_repeat}" {1..3})
+    fwd_repeat=\$(printf "%0.s${eff_telo}" {1..3})
     k_len=\${#fwd_repeat}
     if [ "\$k_len" -gt 18 ]; then
         k_len=18
