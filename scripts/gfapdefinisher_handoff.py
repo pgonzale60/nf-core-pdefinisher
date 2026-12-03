@@ -475,10 +475,7 @@ def run_finishing(args, out):
         }, sort_keys=True, indent=2) + "\n")
 
         graph = out / "graph"
-        ont_paf = args.ont_paf
-        if args.ont_reads and not ont_paf:
-            ont_paf = evidence / "ont_to_primary.paf"
-            align(graphs["primary"], args.ont_reads, ont_paf, "map-ont", args.threads)
+        # Whole-genome ONT alignment belongs upstream; reads are passed on for sequence lookup only.
         finish_help = subprocess.run([args.gfapdefinisher, "finish", "--help"], check=True, text=True,
                                      stdout=subprocess.PIPE).stdout
         options = set(re.findall(r"(?<!\S)--[a-z][a-z-]+(?=[\s=,]|$)", finish_help))
@@ -487,16 +484,13 @@ def run_finishing(args, out):
         raw_ont_paf = args.raw_ont_paf
         if raw_ont_paf and not (raw_gfa and "--raw-ont-paf" in options):
             raise ValueError("A precomputed raw ONT PAF requires a gfapdefinisher with --raw-ont-paf support")
-        if not raw_ont_paf and raw_gfa and args.ont_reads and "--raw-ont-paf" in options:
-            raw_ont_paf = evidence / "ont_to_raw.paf"
-            align(graphs["raw"], args.ont_reads, raw_ont_paf, "map-ont", args.threads)
         graph_args([args.gfapdefinisher, "finish", "--nominate-super"], gfa=args.gfa, tiara=args.tiara,
-                   barrnap=args.barrnap, ont_paf=ont_paf, ont_reads=args.ont_reads, out_dir=graph,
+                   barrnap=args.barrnap, ont_paf=args.ont_paf, ont_reads=args.ont_reads, out_dir=graph,
                    end_evidence=phase_evidence if native_phase else None, raw_gfa=raw_gfa, raw_ont_paf=raw_ont_paf)
         scaffolds = graph / "scaffolds.fasta"
         typed_path = graph / "end_candidates.json"
         typed_ends = load_typed_ends(typed_path, {
-            "primary_gfa": args.gfa, "reference_fasta": scaffolds, "raw_gfa": raw_gfa, "ont_paf": ont_paf,
+            "primary_gfa": args.gfa, "reference_fasta": scaffolds, "raw_gfa": raw_gfa, "ont_paf": args.ont_paf,
             "raw_ont_paf": raw_ont_paf, "end_evidence": phase_evidence if native_phase else None,
         })
         scaffold_paf = evidence / "scaffolds_to_curated.paf"
@@ -571,7 +565,7 @@ def run_finishing(args, out):
                         evidence / "curated_end_review.tsv")
         assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence)
         inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=args.recipe,
-                      tiara=args.tiara, barrnap=args.barrnap, ont_paf=ont_paf, raw_ont_paf=raw_ont_paf,
+                      tiara=args.tiara, barrnap=args.barrnap, ont_paf=args.ont_paf, raw_ont_paf=raw_ont_paf,
                       end_candidates=typed_path if typed_path.is_file() else None,
                       ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, hifi_patch_approvals=args.hifi_patch_approvals,
                       graph_approvals=args.graph_approvals)

@@ -23,3 +23,4 @@ First software release of nf-core/pdefinisher.
 ### Fixed
 
 - Workflow outputs now honour `--outdir` instead of landing in `./results` (#72).
+- Graph rows with `ont_reads` align them to the primary and raw unitig graphs in dedicated 16-CPU `MINIMAP2_ONT`/`MINIMAP2_RAW_ONT` tasks; `GFAPDEFINISHER` no longer runs whole-genome read alignment, which hit the queue run limit on large ONT datasets (#158).

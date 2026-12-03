@@ -28,6 +28,7 @@
 - **Includes:**
   - `AUTOMATED_PDE_CURATION` from `../subworkflows/local/automated_pde_curation/main`
   - `GRAPH_PREREQUISITES` from `../subworkflows/local/graph_prerequisites/main`
+  - `GRAPH_ONT_ALIGNMENT` from `../subworkflows/local/graph_ont_alignment/main`
   - `GFAPDEFINISHER` from `../modules/local/gfapdefinisher/main`
   - `CURATIONSUMMARY` from `../modules/local/curationsummary/main`
   - `MULTIQC` from `../modules/nf-core/multiqc/main`
@@ -94,6 +95,16 @@
   - `SNIFFLES` from `../../../modules/local/sniffles/main`
   - `CURATIONVALIDATION` from `../../../modules/local/curationvalidation/main`
 - **Workflow `CURATION_VALIDATION`:**
+  - `take:` *(none)*
+  - `emit:` *(none)*
+
+#### `subworkflows/local/graph_ont_alignment/main.nf`
+- **Includes:**
+  - `GFATOFASTA as GFATOFASTA_PRIMARY` from `../../../modules/local/gfatofasta/main`
+  - `GFATOFASTA as GFATOFASTA_RAW` from `../../../modules/local/gfatofasta/main`
+  - `MINIMAP2_ALIGN as MINIMAP2_ONT` from `../../../modules/local/minimap2/align/main`
+  - `MINIMAP2_ALIGN as MINIMAP2_RAW_ONT` from `../../../modules/local/minimap2/align/main`
+- **Workflow `GRAPH_ONT_ALIGNMENT`:**
   - `take:` *(none)*
   - `emit:` *(none)*
 
