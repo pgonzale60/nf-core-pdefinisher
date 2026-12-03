@@ -30,6 +30,19 @@ def draft(s, row=None, **policy):
         {"I"}, {**POLICY, "anchor_bp": 40, **policy})
 
 
+def test_a_resolved_end_is_drafted_from_the_scaffold_path_without_typed_evidence(tmp_path):
+    s = scenario(tmp_path)
+    row = {**s["row"], "category": "resolved"}
+    reference = dict(read_fasta(s["reference"]))
+    proposals = graph_proposals({name: len(seq) for name, seq in reference.items()}, [row])
+    closures, decisions = auto_approve.closure_approvals(
+        proposals, {}, json.loads(s["plan"].read_text()), reference, dict(read_fasta(s["reviewed"])), {"I"},
+        {**POLICY, "anchor_bp": 40})
+    assert decisions[0]["decision"] == "approved" and closures[0]["port"] == "cap-"
+    s["approvals"].write_text(json.dumps(auto_approve.closure_document(closures, s["reference"], s["graph"], s["recipe"])))
+    assert run_decide(tmp_path, s, row, typed=False)["graph_closure_approvals"][0]["status"] == "accepted"
+
+
 def test_drafted_closure_passes_the_reviewed_approval_vetoes(tmp_path):
     s = scenario(tmp_path)
     closures, decisions = draft(s)

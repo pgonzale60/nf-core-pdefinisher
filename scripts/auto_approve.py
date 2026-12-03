@@ -10,10 +10,11 @@ import re
 from collections import defaultdict
 
 from approved_hifi_patches import candidate_patches, reverse_complement
-from curation_edit_plan import closure_splice, sha256_text, spanning_ids, terminal_port
-from package_reviewed_assembly import read_fasta, sha256
+from curation_edit_plan import closure_splice, scaffold_continuous, sha256_text, spanning_ids, terminal_port
+from package_reviewed_assembly import read_fasta, sha256, terminal_repeats
 
 GAP = re.compile(r"N+")
+TIP_BP = 1000
 GENERATED_BY = "auto_approve"
 
 
@@ -21,7 +22,7 @@ def load_policy(path):
     policy = json.loads(path.read_text())
     required = ("min_mapq", "min_scaffold_coverage", "allowed_statuses", "exclude_categories",
                 "min_distinguishing_molecules", "anchor_bp", "anchor_step_bp", "max_anchor_attempts",
-                "cap_window_bp", "cap_min_repeats", "recipe", "fallback")
+                "cap_min_repeats", "recipe", "fallback")
     if missing := [key for key in required if key not in policy]:
         raise ValueError(f"Auto-approve policy lacks {', '.join(missing)}")
     return policy
@@ -106,10 +107,9 @@ def oriented(sequence, strand):
 
 
 def telomeric(sequence, motif, side, policy):
-    window = policy["cap_window_bp"]
-    if side == "5p":
-        return sequence[:window].count(reverse_complement(motif)) >= policy["cap_min_repeats"]
-    return sequence[-window:].count(motif) >= policy["cap_min_repeats"]
+    """A canonical telomere tract of at least cap_min_repeats copies at the very tip, as the delivery reports it."""
+    tip, end_motif = (sequence[:TIP_BP], reverse_complement(motif)) if side == "5p" else (sequence[-TIP_BP:], motif)
+    return terminal_repeats(tip, end_motif, side) >= policy["cap_min_repeats"] * len(motif)
 
 
 def build_recipe(scaffolds_fasta, scaffolds_agp, paf_rows, reference, primary_gfa, chromosomes, motif, policy):
@@ -231,7 +231,13 @@ def closure_approvals(proposals, typed_ends, layout, reference_records, reviewed
         elif evidence["graph_category"] in policy["exclude_categories"]:
             reason = f"excluded_category_{evidence['graph_category']}"
         elif end_id not in typed_ends:
-            reason = "typed_graph_evidence_required"
+            record, side, strand = next(iter(hits))
+            if not scaffold_continuous(evidence, evidence["horizon_port"], layout, record, side):
+                reason = "typed_graph_evidence_required"
+            else:
+                entry, reason = anchored_closure(
+                    {"end_id": end_id, "record": record, "side": side, "strand": strand, "port": evidence["horizon_port"]},
+                    matching_spans(evidence, record, side, strand, min_mapq), reference_records, reviewed_records, policy)
         else:
             record, side, strand = next(iter(hits))
             eligible = [c for c in typed_ends[end_id]["candidates"] if c["status"] in policy["allowed_statuses"]]
@@ -249,18 +255,22 @@ def closure_approvals(proposals, typed_ends, layout, reference_records, reviewed
                 elif terminal_port(layout, record, side) != chosen["distal_port"]:
                     reason = "port_not_at_reviewed_chromosome_end"
                 else:
-                    spans = sorted((s for s in evidence["reference_alignment_spans"]
-                                    if (s["record"], s["side"], s["strand"]) == (record, side, strand)
-                                    and s["mapq"] >= min_mapq),
-                                   key=lambda s: s["start"] if side == "5p" else -s["end"])
                     draft = {"end_id": end_id, "record": record, "side": side, "strand": strand,
                              "port": chosen["distal_port"], "molecule_ids": sorted(molecules)}
-                    entry, reason = anchored_closure(draft, spans, reference_records, reviewed_records, policy)
+                    entry, reason = anchored_closure(draft, matching_spans(evidence, record, side, strand, min_mapq),
+                                                     reference_records, reviewed_records, policy)
         if entry:
             closures.append(entry)
         decisions.append({"item": "graph_end", "id": end_id, "decision": "approved" if entry else "abstained",
                           "reason": reason or "policy_criteria_met"})
     return closures, decisions
+
+
+def matching_spans(evidence, record, side, strand, min_mapq):
+    """Curated alignment spans of this end, outermost first."""
+    return sorted((s for s in evidence["reference_alignment_spans"]
+                   if (s["record"], s["side"], s["strand"]) == (record, side, strand) and s["mapq"] >= min_mapq),
+                  key=lambda s: s["start"] if side == "5p" else -s["end"])
 
 
 def closure_document(closures, reference, graph, recipe):

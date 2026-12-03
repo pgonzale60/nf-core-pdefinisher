@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 from approved_hifi_patches import reference_layout, reverse_complement
+from auto_approve import telomeric
 from package_reviewed_assembly import append_layout_slice, assembly_intervals, read_fasta, sha256
 
 DNA = re.compile(r"[ACGTN]+")
@@ -140,12 +141,6 @@ def kmers(sequence, k):
         if "N" not in word:
             found.add(min(word, reverse_complement(word)))
     return found
-
-
-def telomeric(sequence, motif, side, policy):
-    window = policy["cap_window_bp"]
-    tip = sequence[:window] if side == "5p" else sequence[-window:]
-    return tip.count(reverse_complement(motif) if side == "5p" else motif) >= policy["cap_min_repeats"]
 
 
 def place(fill, reference, target, closed_ends, closed_spans, guard, flank):

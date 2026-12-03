@@ -202,6 +202,18 @@ def test_approvals_bound_to_graph_digest(tmp_path):
         run_decide(tmp_path, s)
 
 
+@pytest.mark.parametrize(("changes", "reason"), [
+    ({"category": "resolved"}, "approved_closure_anchor_located"),
+    ({"category": "bounded"}, "typed_graph_evidence_required"),
+    ({"category": "resolved", "horizon_port": "alt-"}, "typed_graph_evidence_required"),
+])
+def test_a_resolved_end_needs_no_spanning_molecules_when_its_port_is_the_placed_cap(tmp_path, changes, reason):
+    s = scenario(tmp_path)
+    s["write"](molecule_ids=[])
+    plan = run_decide(tmp_path, s, {**s["row"], **changes}, typed=False)
+    assert plan["graph_closure_approvals"][0]["reason"] == reason
+
+
 def test_port_must_be_the_sequence_placed_at_the_chromosome_end(tmp_path):
     s = scenario(tmp_path)
     layout = json.loads(s["plan"].read_text())

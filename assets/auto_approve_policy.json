@@ -8,7 +8,6 @@
     "anchor_bp": 100,
     "anchor_step_bp": 50,
     "max_anchor_attempts": 200,
-    "cap_window_bp": 1000,
     "cap_min_repeats": 3,
     "recipe": {
         "gap_bp": 100,

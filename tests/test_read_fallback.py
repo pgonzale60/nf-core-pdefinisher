@@ -64,7 +64,9 @@ def run(tmp_path, reference, walker=(), rdna=(), cards=(), base=None, closures=(
 
 
 def test_open_end_takes_the_walker_cap_and_a_graph_closed_end_keeps_the_graph(tmp_path):
-    core, ext5, ext3 = seq(5000), CAP5 + seq(200), seq(200) + CAP3
+    # Scattered motif copies near the tip are not a telomere tract.
+    core = "GCCTAA" + seq(100) + "GCCTAA" + seq(100) + "GCCTAA" + seq(4782)
+    ext5, ext3 = CAP5 + seq(200), seq(200) + CAP3
     fasta, plan, fills = run(tmp_path, {"I": core}, walker=[("I", "5p", "EXTENDED", ext5), ("I", "3p", "EXTENDED", ext3)],
                              closures=[("I", "3p", (4500, 5000))])
     assert fills["bam:walker_manifest.tsv:1"]["status"] == "applied"

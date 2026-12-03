@@ -208,15 +208,21 @@ def terminal_port(layout, record, side):
     return end["record"] + outward
 
 
+def scaffold_continuous(evidence, port, layout, record, side):
+    """A resolved end needs no join: the finish path already reaches the telomeric port placed at this end."""
+    return (evidence["graph_category"] == "resolved"
+            and port == evidence["horizon_port"] == terminal_port(layout, record, side))
+
+
 def closure_veto(entry, candidate, typed_end, typed_candidates, layout):
-    """Require distinct spanning molecules from the graph tool's typed evidence."""
+    """Require distinct spanning molecules from the graph tool's typed evidence, unless the end needs no join."""
     evidence = candidate["evidence"]
     record, side = entry["record"], entry["side"]
     if not any((a["record"], a["side"], a["strand"]) == (record, side, entry["strand"]) and a["mapq"] >= 20
                for a in evidence["reference_alignments"]):
         return "end_or_orientation_not_among_reference_alignments"
     if typed_end is None:
-        return "typed_graph_evidence_required"
+        return None if scaffold_continuous(evidence, entry["port"], layout, record, side) else "typed_graph_evidence_required"
     chosen = next((c for c in typed_end["candidates"] if c["distal_port"] == entry["port"]), None)
     if chosen is None:
         return "approved_port_not_a_candidate"
