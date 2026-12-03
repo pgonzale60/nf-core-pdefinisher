@@ -10,13 +10,15 @@ process GFAPDEFINISHER {
     tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),
         path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(raw_ont_paf, stageAs: 'raw_ont_alignment.paf'),
         path(ont_reads), path(hifi_reads), path(recipe),
-        path(hifi_patch_approvals), path(graph_approvals), path(bam_evidence), path(gap_patches, stageAs: 'hifi_gap_payloads')
+        path(hifi_patch_approvals), path(graph_approvals), path(bam_evidence), path(gap_patches, stageAs: 'hifi_gap_payloads'),
+        path(walker_extensions, stageAs: 'walker_extensions'), path(rdna_cassettes, stageAs: 'rdna_cassettes')
     path handoff_script
     path package_script
     path edit_plan_script
     path hifi_patch_script
     path assessment_lib
     path auto_approve_script
+    path read_fallback_script
     path auto_approve_policy
     val executable
     val auto_approve
@@ -33,7 +35,8 @@ process GFAPDEFINISHER {
     script:
     def inputs = [raw_gfa: raw_gfa, tiara: tiara, barrnap: barrnap, ont_paf: ont_paf, raw_ont_paf: raw_ont_paf,
                   ont_reads: ont_reads, hifi_reads: hifi_reads, recipe: recipe,
-                  hifi_patch_approvals: hifi_patch_approvals, graph_approvals: graph_approvals, gap_patches: gap_patches]
+                  hifi_patch_approvals: hifi_patch_approvals, graph_approvals: graph_approvals, gap_patches: gap_patches,
+                  walker_extensions: walker_extensions, rdna_cassettes: rdna_cassettes]
         .findAll { _key, value -> value }
         .collect { key, value -> "--${key.replace('_', '-')} \"${value}\"" }
         .join(' ')

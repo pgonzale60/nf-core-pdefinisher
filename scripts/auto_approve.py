@@ -21,7 +21,7 @@ def load_policy(path):
     policy = json.loads(path.read_text())
     required = ("min_mapq", "min_scaffold_coverage", "allowed_statuses", "exclude_categories",
                 "min_distinguishing_molecules", "anchor_bp", "anchor_step_bp", "max_anchor_attempts",
-                "cap_window_bp", "cap_min_repeats", "recipe")
+                "cap_window_bp", "cap_min_repeats", "recipe", "fallback")
     if missing := [key for key in required if key not in policy]:
         raise ValueError(f"Auto-approve policy lacks {', '.join(missing)}")
     return policy

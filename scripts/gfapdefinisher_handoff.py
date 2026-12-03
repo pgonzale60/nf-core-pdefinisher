@@ -14,9 +14,10 @@ from collections import defaultdict
 from pathlib import Path
 
 import auto_approve
-from package_reviewed_assembly import package, read_fasta, sha256
+from package_reviewed_assembly import append_layout_slice, package, read_fasta, sha256
 from curation_edit_plan import decide, graph_proposals
 from approved_hifi_patches import apply_approved_patches, reference_layout
+from read_fallback import apply_read_fallbacks
 from final_assessment import assess_final_assembly, end_tsv_lines, read_agp
 
 
@@ -377,21 +378,6 @@ def retain_reference_records(reference, reviewed, plan, work):
     return assembly, updated_plan
 
 
-def append_layout_slice(parts, obj, start, end, offset):
-    """Copy a selected interval without discarding its component or gap provenance."""
-    for part in obj["parts"]:
-        left, right = max(start, part["start"]), min(end, part["end"])
-        if left >= right:
-            continue
-        piece = {**part, "start": offset, "end": offset + right - left}
-        if "gap" not in part:
-            piece["source_start"] = part["source_start"] + left - part["start"]
-            piece["source_end"] = piece["source_start"] + right - left
-        parts.append(piece)
-        offset = piece["end"]
-    return offset
-
-
 def select_approved_ends(reference, reviewed, plan, edit_plan, chromosomes, window, work):
     """Build the delivery from the reference and the approved terminal slices only."""
     ref_records, review_records = dict(read_fasta(reference)), dict(read_fasta(reviewed))
@@ -555,11 +541,26 @@ def run_finishing(args, out):
             args.curated, base, plan, args.bam_evidence, args.gap_patches, patch_path,
             work, evidence, blocked=superseded,
         )
-        if patches or (reviewed and base != reviewed):
+        # The graph and approved patches come first; reads fill only what they left untouched.
+        fallbacks = []
+        if auto is not None and args.bam_evidence:
+            assembly, plan, fallbacks = apply_read_fallbacks(
+                args.curated, assembly, plan, args.bam_evidence, args.walker_extensions, args.rdna_cassettes,
+                edit_plan["graph_closure_approvals"], chromosomes, args.telomere.upper(), policy, work, evidence)
+            auto["decisions"] += [{"item": "read_fallback", "id": fill["id"], "decision": fill["status"],
+                                   "reason": fill["reason"]} for fill in fallbacks]
+        if patches or fallbacks or (reviewed and base != reviewed):
             edit_plan["delivery_sha256"] = sha256(assembly)
             edit_plan["hifi_gap_patches"] = patches
+            if fallbacks:
+                edit_plan["read_fallbacks"] = fallbacks
+            by_fill = {fill["id"]: fill for fill in fallbacks}
             by_gap = {patch["gap_id"]: patch for patch in patches}
             for proposal in edit_plan["proposals"]:
+                if fill := by_fill.get(proposal["id"]):
+                    proposal["decision"] = "accepted" if fill["status"] == "applied" else fill["status"]
+                    proposal["reason"] = fill["reason"]
+                    continue
                 if (not proposal["id"].startswith("bam:patches_manifest.tsv:") or proposal["kind"] != "PATCH_GAP_INSERTION"
                         or proposal["decision"] == "superseded"):
                     continue
@@ -583,7 +584,8 @@ def run_finishing(args, out):
             outcomes = edit_plan["graph_closure_approvals"]
             auto.update(closures_accepted=sum(row["status"] == "accepted" for row in outcomes),
                         closures_withheld=sum(row["status"] != "accepted" for row in outcomes),
-                        patches_applied=sum(patch["status"] == "applied" for patch in patches))
+                        patches_applied=sum(patch["status"] == "applied" for patch in patches),
+                        read_fallbacks_applied=sum(fill["status"] == "applied" for fill in fallbacks))
         if args.bam_evidence:
             read_evidence = evidence / "bam_resolvers"
             read_evidence.mkdir()
@@ -671,6 +673,8 @@ def main():
     parser.add_argument("--gfapdefinisher", default="gfapdefinisher")
     parser.add_argument("--bam-evidence", type=Path, nargs="+", default=[])
     parser.add_argument("--gap-patches", type=Path)
+    parser.add_argument("--walker-extensions", type=Path, help="Telomere walker extension FASTA directory")
+    parser.add_argument("--rdna-cassettes", type=Path, help="rDNA cassette resolver FASTA directory")
     parser.add_argument("--hifi-patch-approvals", type=Path)
     parser.add_argument("--graph-approvals", type=Path)
     parser.add_argument("--auto-approve", action="store_true",

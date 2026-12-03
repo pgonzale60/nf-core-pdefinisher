@@ -273,3 +273,25 @@ def test_single_pass_delivery_replays_from_its_generated_documents(tmp_path):
     assert replay["mode"] == "approved_ends"
     assert (tmp_path / "replay/assembly/assembly.fasta").read_bytes() == \
         (tmp_path / "auto/assembly/assembly.fasta").read_bytes()
+
+    # Read fallbacks fill only the end the graph left open; the graph-closed I 5' end keeps the graph cap.
+    walker = tmp_path / "walker"
+    walker.mkdir()
+    extension = "GCCTAA" * 150 + seq(300)
+    for name in ("I_5p", "II_5p"):
+        (walker / f"{name}.fa").write_text(f">{name}\n{extension}\n")
+    blueprint, manifest = tmp_path / "s_curation_manifest.json", tmp_path / "s_walker_manifest.tsv"
+    blueprint.write_text('{"action_cards": []}')
+    manifest.write_text("chrom\tterminus\tstatus\tadded_bp\textension_fasta\n"
+                        "I\t5p\tEXTENDED\t1200\tout/I_5p.fa\nII\t5p\tEXTENDED\t1200\tout/II_5p.fa\n")
+    reads = handoff(tmp_path / "reads", "--auto-approve", "--auto-approve-policy",
+                    scripts.parent / "assets/auto_approve_policy.json",
+                    "--bam-evidence", blueprint, manifest, "--walker-extensions", walker)
+    assert reads["auto"]["read_fallbacks_applied"] == 1
+    filled = dict(read_fasta(tmp_path / "reads/assembly/assembly.fasta"))
+    assert filled["I"] == cap5 + core + cap3
+    assert filled["II"] == extension + delivered["II"]
+    decisions = {p["id"]: (p["decision"], p["reason"]) for p in
+                 json.loads((tmp_path / "reads/evidence/curation_edit_plan.json").read_text())["proposals"]}
+    assert decisions["bam:walker_manifest.tsv:1"] == ("superseded", "superseded_by_graph_closure")
+    assert decisions["bam:walker_manifest.tsv:2"] == ("accepted", "graph_open_read_fill")

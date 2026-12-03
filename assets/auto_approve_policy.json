@@ -15,5 +15,13 @@
         "bridge_anchor_bp": 100,
         "cap_match_bp": 500,
         "line_width": 60
+    },
+    "fallback": {
+        "_comment": "Read-based fills for ends and rDNA gaps the graph left open. guard_bp of retained sequence must still match the reference; flank_bp locates internal gaps; a fill is withheld when at least max_shared_kmer_fraction of its non-telomeric k-mers already occur within neighbourhood_bp or in graph-sourced sequence on the same record.",
+        "guard_bp": 1000,
+        "flank_bp": 500,
+        "kmer": 31,
+        "neighbourhood_bp": 100000,
+        "max_shared_kmer_fraction": 0.2
     }
 }
