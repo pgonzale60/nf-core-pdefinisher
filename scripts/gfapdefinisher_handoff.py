@@ -13,9 +13,11 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 
-from package_reviewed_assembly import package, read_fasta, sha256
-from curation_edit_plan import decide
+import auto_approve
+from package_reviewed_assembly import append_layout_slice, package, read_fasta, sha256
+from curation_edit_plan import decide, graph_proposals
 from approved_hifi_patches import apply_approved_patches, reference_layout
+from read_fallback import apply_read_fallbacks
 from final_assessment import assess_final_assembly, end_tsv_lines, read_agp
 
 
@@ -301,7 +303,8 @@ def trace_recipe(recipe_path, fasta, sources, evidence_sources, out, finish_agp=
                 offset = append_source(parts, pieces, piece, seq[pos:], start + pos, offset)
         if "".join(pieces) != result[name]:
             raise ValueError(f"Recipe source coordinates fail to reconstruct {name}")
-        objects[name] = {"parts": parts, "caps": {side: chrom[f"cap_{side}"] for side in ("5p", "3p")}}
+        objects[name] = {"parts": parts,
+                         "caps": {side: chrom[f"cap_{side}"] for side in ("5p", "3p") if chrom.get(f"cap_{side}")}}
     out.write_text(json.dumps({
         "version": 1, "coordinate_system": "zero-based half-open in the oriented source",
         "fasta_sha256": sha256(fasta), "recipe_sha256": sha256(recipe_path),
@@ -373,21 +376,6 @@ def retain_reference_records(reference, reviewed, plan, work):
     updated_plan = work / "reviewed_with_reference_plan.json"
     updated_plan.write_text(json.dumps(layout, indent=2) + "\n")
     return assembly, updated_plan
-
-
-def append_layout_slice(parts, obj, start, end, offset):
-    """Copy a selected interval without discarding its component or gap provenance."""
-    for part in obj["parts"]:
-        left, right = max(start, part["start"]), min(end, part["end"])
-        if left >= right:
-            continue
-        piece = {**part, "start": offset, "end": offset + right - left}
-        if "gap" not in part:
-            piece["source_start"] = part["source_start"] + left - part["start"]
-            piece["source_end"] = piece["source_start"] + right - left
-        parts.append(piece)
-        offset = piece["end"]
-    return offset
 
 
 def select_approved_ends(reference, reviewed, plan, edit_plan, chromosomes, window, work):
@@ -498,39 +486,81 @@ def run_finishing(args, out):
         graph_proposals_path = evidence / "graph_end_proposals.tsv"
         candidates = report_candidates(graph / "end_catalog.tsv", placements, scaffold_paf, config, graph_proposals_path)
 
-        reviewed, plan = None, None
-        if args.recipe:
-            reviewed, plan = Path(workspace) / "reviewed.fa", Path(workspace) / "assembly_plan.json"
-            graph_args([args.gfapdefinisher, "curate"], recipe=args.recipe, reference=args.curated, gfa=args.gfa,
-                       raw_gfa=args.raw_gfa, scaffolds=scaffolds, ont_reads=args.ont_reads,
-                       hifi_reads=args.hifi_reads, out=reviewed)
-            sources = dict(primary=args.gfa, raw=args.raw_gfa, finish=scaffolds,
-                           reference=args.curated, ont=args.ont_reads, hifi=args.hifi_reads)
-            finish_agp = graph / "scaffolds.agp"
-            trace_recipe(args.recipe, reviewed, {**sources, **graphs}, dict(sources, finish_agp=finish_agp),
-                         plan, finish_agp)
-        edit_plan_path = evidence / "curation_edit_plan.json"
         chromosomes = set(args.chromosomes.split(","))
-        base = decide(args.curated, rows(graph_proposals_path), args.bam_evidence, reviewed, args.recipe, edit_plan_path,
-                      nuclear_chromosomes=chromosomes, closure_approvals=args.graph_approvals,
+        work = Path(workspace)
+        recipe, closure_path, patch_path = args.recipe, args.graph_approvals, args.hifi_patch_approvals
+        reviewed, plan, auto = None, None, None
+        sources = dict(primary=args.gfa, raw=args.raw_gfa, finish=scaffolds,
+                       reference=args.curated, ont=args.ont_reads, hifi=args.hifi_reads)
+        finish_agp = graph / "scaffolds.agp"
+        if args.auto_approve:
+            policy = auto_approve.load_policy(args.auto_approve_policy)
+            auto = {"policy_sha256": sha256(args.auto_approve_policy), "decisions": []}
+            if not recipe and finish_agp.is_file():
+                recipe, reviewed = auto_recipe(args, scaffolds, finish_agp, scaffold_paf, chromosomes, policy,
+                                               work, auto["decisions"])
+            auto["recipe"] = "supplied" if args.recipe else ("generated" if recipe else "none")
+        if recipe:
+            plan = work / "assembly_plan.json"
+            if reviewed is None:
+                reviewed = work / "reviewed.fa"
+                graph_args([args.gfapdefinisher, "curate"], recipe=recipe, reference=args.curated, gfa=args.gfa,
+                           raw_gfa=args.raw_gfa, scaffolds=scaffolds, ont_reads=args.ont_reads,
+                           hifi_reads=args.hifi_reads, out=reviewed)
+            trace_recipe(recipe, reviewed, {**sources, **graphs}, dict(sources, finish_agp=finish_agp),
+                         plan, finish_agp)
+        if auto is not None and recipe and not closure_path:
+            closure_path = work / "graph_closure_approvals.json"
+            reference_records = dict(read_fasta(args.curated))
+            proposals = graph_proposals({name: len(seq) for name, seq in reference_records.items()},
+                                        rows(graph_proposals_path))
+            closures, decisions = auto_approve.closure_approvals(
+                proposals, typed_ends, json.loads(plan.read_text()), reference_records, dict(read_fasta(reviewed)),
+                chromosomes, policy)
+            closure_path.write_text(json.dumps(auto_approve.closure_document(closures, args.curated, args.gfa, recipe),
+                                               indent=2) + "\n")
+            auto["decisions"] += decisions
+        if auto is not None and not patch_path and args.bam_evidence:
+            patch_path = work / "hifi_patch_approvals.json"
+            document, decisions = auto_approve.patch_approvals(args.curated, args.bam_evidence, args.gap_patches)
+            patch_path.write_text(json.dumps(document, indent=2) + "\n")
+            auto["decisions"] += decisions
+        edit_plan_path = evidence / "curation_edit_plan.json"
+        base = decide(args.curated, rows(graph_proposals_path), args.bam_evidence, reviewed, recipe, edit_plan_path,
+                      nuclear_chromosomes=chromosomes, closure_approvals=closure_path,
                       graph_sha256=sha256(args.gfa), closure_layout=plan, typed_ends=typed_ends)
         edit_plan = json.loads(edit_plan_path.read_text())
-        if args.graph_approvals:
+        if closure_path:
             base, plan = select_approved_ends(args.curated, reviewed, plan, edit_plan, chromosomes,
-                                              config["reference_end_window_bp"], Path(workspace))
+                                              config["reference_end_window_bp"], work)
         elif reviewed:
-            base, plan = retain_reference_records(args.curated, reviewed, plan, Path(workspace))
+            base, plan = retain_reference_records(args.curated, reviewed, plan, work)
         superseded = {p["evidence"]["card_id"] for p in edit_plan["proposals"]
                       if p["id"].startswith("bam:patches_manifest.tsv:") and p["decision"] == "superseded"}
         assembly, plan, patches = apply_approved_patches(
-            args.curated, base, plan, args.bam_evidence, args.gap_patches, args.hifi_patch_approvals,
-            Path(workspace), evidence, blocked=superseded,
+            args.curated, base, plan, args.bam_evidence, args.gap_patches, patch_path,
+            work, evidence, blocked=superseded,
         )
-        if patches or (reviewed and base != reviewed):
+        # The graph and approved patches come first; reads fill only what they left untouched.
+        fallbacks = []
+        if auto is not None and args.bam_evidence:
+            assembly, plan, fallbacks = apply_read_fallbacks(
+                args.curated, assembly, plan, args.bam_evidence, args.walker_extensions, args.rdna_cassettes,
+                edit_plan["graph_closure_approvals"], chromosomes, args.telomere.upper(), policy, work, evidence)
+            auto["decisions"] += [{"item": "read_fallback", "id": fill["id"], "decision": fill["status"],
+                                   "reason": fill["reason"]} for fill in fallbacks]
+        if patches or fallbacks or (reviewed and base != reviewed):
             edit_plan["delivery_sha256"] = sha256(assembly)
             edit_plan["hifi_gap_patches"] = patches
+            if fallbacks:
+                edit_plan["read_fallbacks"] = fallbacks
+            by_fill = {fill["id"]: fill for fill in fallbacks}
             by_gap = {patch["gap_id"]: patch for patch in patches}
             for proposal in edit_plan["proposals"]:
+                if fill := by_fill.get(proposal["id"]):
+                    proposal["decision"] = "accepted" if fill["status"] == "applied" else fill["status"]
+                    proposal["reason"] = fill["reason"]
+                    continue
                 if (not proposal["id"].startswith("bam:patches_manifest.tsv:") or proposal["kind"] != "PATCH_GAP_INSERTION"
                         or proposal["decision"] == "superseded"):
                     continue
@@ -542,10 +572,20 @@ def run_finishing(args, out):
                     elif patch["status"] == "already_present":
                         proposal["decision"] = "already_present"
             edit_plan_path.write_text(json.dumps(edit_plan, sort_keys=True, indent=2) + "\n")
-        if args.graph_approvals:
-            shutil.copyfile(args.graph_approvals, evidence / "graph_closure_approvals.json")
-        if args.hifi_patch_approvals:
-            shutil.copyfile(args.hifi_patch_approvals, evidence / "hifi_patch_approvals.json")
+        if closure_path:
+            shutil.copyfile(closure_path, evidence / "graph_closure_approvals.json")
+        if patch_path:
+            shutil.copyfile(patch_path, evidence / "hifi_patch_approvals.json")
+        if auto is not None:
+            if recipe and not args.recipe:
+                shutil.copyfile(recipe, evidence / "auto_recipe.json")
+            write_rows(evidence / "auto_approval_decisions.tsv", ["item", "id", "decision", "reason"],
+                       auto.pop("decisions"))
+            outcomes = edit_plan["graph_closure_approvals"]
+            auto.update(closures_accepted=sum(row["status"] == "accepted" for row in outcomes),
+                        closures_withheld=sum(row["status"] != "accepted" for row in outcomes),
+                        patches_applied=sum(patch["status"] == "applied" for patch in patches),
+                        read_fallbacks_applied=sum(fill["status"] == "applied" for fill in fallbacks))
         if args.bam_evidence:
             read_evidence = evidence / "bam_resolvers"
             read_evidence.mkdir()
@@ -553,8 +593,8 @@ def run_finishing(args, out):
                 shutil.copyfile(artifact, read_evidence / artifact.name)
         # Discovery mode has nothing approved to deliver: review the reference ends, publish evidence only.
         mode = delivery_mode(args)
-        delivery = Path(workspace) / "assembly" if mode == "discovery" else out / "assembly"
-        package(assembly, delivery, chromosomes, args.telomere.upper(), 3, args.recipe, plan,
+        delivery = work / "assembly" if mode == "discovery" else out / "assembly"
+        package(assembly, delivery, chromosomes, args.telomere.upper(), 3, recipe, plan,
                 reviewed_base=reviewed if assembly != reviewed else None)
         if mode != "discovery" and (mitochondrial := delivery / "mitochondrial.fasta").is_file():
             edit_plan = json.loads(edit_plan_path.read_text())
@@ -562,18 +602,19 @@ def run_finishing(args, out):
             edit_plan["delivery_sha256"] = sha256(delivery / "assembly.fasta")
             edit_plan["mitochondrial_fasta_sha256"] = sha256(mitochondrial)
             edit_plan_path.write_text(json.dumps(edit_plan, sort_keys=True, indent=2) + "\n")
-        report_delivery(delivery, candidates, placements, config, args.recipe,
+        report_delivery(delivery, candidates, placements, config, recipe,
                         closure_outcomes(json.loads(edit_plan_path.read_text())),
                         evidence / "curated_end_review.tsv")
         if mode != "discovery":
             assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence)
-        inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=args.recipe,
+        inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=recipe,
                       tiara=args.tiara, barrnap=args.barrnap, ont_paf=args.ont_paf, raw_ont_paf=raw_ont_paf,
                       end_candidates=typed_path if typed_path.is_file() else None,
-                      ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, hifi_patch_approvals=args.hifi_patch_approvals,
-                      graph_approvals=args.graph_approvals)
+                      ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, hifi_patch_approvals=patch_path,
+                      graph_approvals=closure_path)
         (out / "inputs.json").write_text(json.dumps({
             "mode": mode,
+            **({"auto": auto} if auto is not None else {}),
             "native_phase_evidence": native_phase,
             "sha256": {key: sha256(path) for key, path in inputs.items() if path is not None},
             "end_archive_sha256": {name: sha256(args.end_archive / name) for name in ARCHIVE_FILES},
@@ -581,8 +622,36 @@ def run_finishing(args, out):
         }, indent=2) + "\n")
 
 
+def auto_recipe(args, scaffolds, finish_agp, scaffold_paf, chromosomes, policy, work, decisions):
+    """Draft a finish-scaffold recipe and replay it; drop chromosomes that curate rejects."""
+    recipe, reasons = auto_approve.build_recipe(scaffolds, finish_agp, paf_rows(scaffold_paf), args.curated, args.gfa,
+                                                chromosomes, args.telomere.upper(), policy)
+    path, reviewed = work / "auto_recipe.json", work / "reviewed.fa"
+    while recipe["chromosomes"]:
+        path.write_text(json.dumps(recipe, indent=2) + "\n")
+        result = subprocess.run([args.gfapdefinisher, "curate", "--recipe", path, "--gfa", args.gfa,
+                                 "--scaffolds", scaffolds, "--out", reviewed], text=True, capture_output=True)
+        if result.returncode == 0:
+            recipe["expected_sha256"] = sha256(reviewed)
+            path.write_text(json.dumps(recipe, indent=2) + "\n")
+            break
+        failed = auto_approve.curate_failure_record(recipe, result.stderr)
+        if failed is None:
+            raise RuntimeError(f"gfapdefinisher curate rejected the generated recipe: {result.stderr.strip()}")
+        reasons[failed] = "curate_rejected:" + result.stderr.strip().splitlines()[-1].removeprefix("Curation failed: ")
+        recipe["chromosomes"] = [entry for entry in recipe["chromosomes"] if entry["name"] != failed]
+    included = {entry["name"] for entry in recipe["chromosomes"]}
+    for record in sorted(chromosomes):
+        decisions.append({"item": "recipe_chromosome", "id": record,
+                          "decision": "included" if record in included else "excluded",
+                          "reason": reasons.get(record, "not_in_curated_reference")})
+    return (path, reviewed) if included else (None, None)
+
+
 def delivery_mode(args):
     """Name what the run delivers; discovery runs carry no approval or reviewed recipe to apply."""
+    if args.auto_approve:
+        return "auto_approved"
     if args.graph_approvals:
         return "approved_ends"
     if args.recipe:
@@ -604,13 +673,20 @@ def main():
     parser.add_argument("--gfapdefinisher", default="gfapdefinisher")
     parser.add_argument("--bam-evidence", type=Path, nargs="+", default=[])
     parser.add_argument("--gap-patches", type=Path)
+    parser.add_argument("--walker-extensions", type=Path, help="Telomere walker extension FASTA directory")
+    parser.add_argument("--rdna-cassettes", type=Path, help="rDNA cassette resolver FASTA directory")
     parser.add_argument("--hifi-patch-approvals", type=Path)
     parser.add_argument("--graph-approvals", type=Path)
+    parser.add_argument("--auto-approve", action="store_true",
+                        help="Draft the missing recipe and approvals from the evidence and deliver in one pass")
+    parser.add_argument("--auto-approve-policy", type=Path)
     args = parser.parse_args()
     if args.outdir.exists():
         parser.error(f"Output already exists: {args.outdir}")
     if args.graph_approvals and not args.recipe:
         parser.error("--graph-approvals requires --recipe")
+    if args.auto_approve and not args.auto_approve_policy:
+        parser.error("--auto-approve requires --auto-approve-policy")
     if args.raw_ont_paf and not args.raw_gfa:
         parser.error("--raw-ont-paf requires --raw-gfa")
     if args.threads < 1 or not re.fullmatch("[ACGT]+", args.telomere.upper()):

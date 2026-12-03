@@ -82,6 +82,21 @@ def assembly_intervals(seq, plan):
         yield offset, len(seq), None
 
 
+def append_layout_slice(parts, obj, start, end, offset):
+    """Copy a selected interval without discarding its component or gap provenance."""
+    for part in obj["parts"]:
+        left, right = max(start, part["start"]), min(end, part["end"])
+        if left >= right:
+            continue
+        piece = {**part, "start": offset, "end": offset + right - left}
+        if "gap" not in part:
+            piece["source_start"] = part["source_start"] + left - part["start"]
+            piece["source_end"] = piece["source_start"] + right - left
+        parts.append(piece)
+        offset = piece["end"]
+    return offset
+
+
 def write_layout(fasta, out, chromosomes, motif, min_repeats, plan=None):
     reverse_motif = motif.translate(str.maketrans("ACGT", "TGCA"))[::-1]
     seen = set()

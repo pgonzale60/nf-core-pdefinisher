@@ -8,6 +8,7 @@ from approved_hifi_patches import reverse_complement
 from package_reviewed_assembly import read_fasta, sha256
 
 MIN_ANCHOR_BP = 30
+GRAPH_SOURCES = {"primary", "raw"}
 
 
 def interval(lengths, record, start, end, side=None):
@@ -194,24 +195,34 @@ def occurrences(sequence, query):
 
 def terminal_port(layout, record, side):
     """Source port in the direction outward from the reviewed chromosome."""
-    parts = layout["objects"].get(record, {}).get("parts", [])
+    obj = layout["objects"].get(record, {})
+    parts = obj.get("parts", [])
     end = (parts[0] if side == "5p" else parts[-1]) if parts else {}
+    if end.get("source") not in GRAPH_SOURCES:
+        # A finish-scaffold slice ends in the graph unitig its recipe assigns as the cap.
+        end = obj.get("caps", {}).get(side, {})
     if "record" not in end:
         return None
-    strand = end["strand"]
+    strand = end.get("strand", "+")
     outward = strand if side == "3p" else ("-" if strand == "+" else "+")
     return end["record"] + outward
 
 
+def scaffold_continuous(evidence, port, layout, record, side):
+    """A resolved end needs no join: the finish path already reaches the telomeric port placed at this end."""
+    return (evidence["graph_category"] == "resolved"
+            and port == evidence["horizon_port"] == terminal_port(layout, record, side))
+
+
 def closure_veto(entry, candidate, typed_end, typed_candidates, layout):
-    """Require distinct spanning molecules from the graph tool's typed evidence."""
+    """Require distinct spanning molecules from the graph tool's typed evidence, unless the end needs no join."""
     evidence = candidate["evidence"]
     record, side = entry["record"], entry["side"]
     if not any((a["record"], a["side"], a["strand"]) == (record, side, entry["strand"]) and a["mapq"] >= 20
                for a in evidence["reference_alignments"]):
         return "end_or_orientation_not_among_reference_alignments"
     if typed_end is None:
-        return "typed_graph_evidence_required"
+        return None if scaffold_continuous(evidence, entry["port"], layout, record, side) else "typed_graph_evidence_required"
     chosen = next((c for c in typed_end["candidates"] if c["distal_port"] == entry["port"]), None)
     if chosen is None:
         return "approved_port_not_a_candidate"
@@ -326,7 +337,8 @@ def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, outp
             raise ValueError("Reviewed replay requires a matching expected FASTA checksum")
         reviewed_records = dict(read_fasta(reviewed))
         required_records = lengths.keys() if nuclear_chromosomes is None else nuclear_chromosomes
-        if missing := sorted(required_records - reviewed_records.keys()):
+        # With closure approvals the recipe only supplies approved terminal slices; the reference stays the base.
+        if not closure_approvals and (missing := sorted(required_records - reviewed_records.keys())):
             raise ValueError(f"Reviewed replay omits curated records: {', '.join(missing)}")
         changed = [interval(lengths, record, 0, lengths[record]) for record in sorted(lengths.keys() & reviewed_records.keys())
                    if reviewed_records[record].upper() != reference_records[record].upper()]

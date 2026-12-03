@@ -103,10 +103,10 @@ workflow PDEFINISHER {
     def graph_with_bam = graph_input
         .filter { _id, has_bam, _inputs -> has_bam }
         .join(AUTOMATED_PDE_CURATION.out.graph_read_proposals, failOnMismatch: true, failOnDuplicate: true)
-        .map { _id, _has_bam, inputs, manifests, patches -> inputs + [manifests, patches] }
+        .map { _id, _has_bam, inputs, manifests, patches, extensions, cassettes -> inputs + [manifests, patches, extensions, cassettes] }
     def graph_only = graph_input
         .filter { _id, has_bam, _inputs -> !has_bam }
-        .map { _id, _has_bam, inputs -> inputs + [[], []] }
+        .map { _id, _has_bam, inputs -> inputs + [[], [], [], []] }
     GFAPDEFINISHER(
         graph_only.mix(graph_with_bam),
         file("${projectDir}/scripts/gfapdefinisher_handoff.py", checkIfExists: true),
@@ -114,7 +114,11 @@ workflow PDEFINISHER {
         file("${projectDir}/scripts/curation_edit_plan.py", checkIfExists: true),
         file("${projectDir}/scripts/approved_hifi_patches.py", checkIfExists: true),
         file("${projectDir}/modules/local/curationevaluator/resources/usr/lib/final_assessment.py", checkIfExists: true),
+        file("${projectDir}/scripts/auto_approve.py", checkIfExists: true),
+        file("${projectDir}/scripts/read_fallback.py", checkIfExists: true),
+        file(params.auto_approve_policy, checkIfExists: true),
         params.gfapdefinisher,
+        params.auto_approve,
     )
 
     //

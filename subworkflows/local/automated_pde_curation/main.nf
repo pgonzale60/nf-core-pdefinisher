@@ -177,7 +177,11 @@ workflow AUTOMATED_PDE_CURATION {
         .join(CURATION_RESOLUTION.out.rdna_manifest.filter { meta, _manifest -> meta.graph_inputs }, failOnDuplicate: true, failOnMismatch: true)
         .join(CURATION_RESOLUTION.out.trans_manifest.filter { meta, _manifest -> meta.graph_inputs }, failOnDuplicate: true, failOnMismatch: true)
         .join(CURATION_RESOLUTION.out.gap_patches.filter { meta, _patches -> meta.graph_inputs }, failOnDuplicate: true, failOnMismatch: true)
-        .map { meta, blueprint, gap, walker, rdna, trans, patches -> tuple(meta.id, [blueprint, gap, walker, rdna, trans], patches) }
+        .join(CURATION_RESOLUTION.out.walker_patches.filter { meta, _extensions -> meta.graph_inputs }, failOnDuplicate: true, failOnMismatch: true)
+        .join(CURATION_RESOLUTION.out.rdna_cassettes.filter { meta, _cassettes -> meta.graph_inputs }, failOnDuplicate: true, failOnMismatch: true)
+        .map { meta, blueprint, gap, walker, rdna, trans, patches, extensions, cassettes ->
+            tuple(meta.id, [blueprint, gap, walker, rdna, trans], patches, extensions, cassettes)
+        }
 
     // =========================================================================
     // MODULE 4: ASSEMBLY SURGERY & AGP VALIDATION

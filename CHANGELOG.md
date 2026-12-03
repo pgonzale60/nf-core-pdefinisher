@@ -19,6 +19,9 @@ First software release of nf-core/pdefinisher.
 - Per-species publishing now writes to `<species>/analysis/<assembly_name>/pdefinisher/<dir>`; new optional samplesheet column `assembly_name`, required when `per_species_outdir` is set (#35).
 - `recon_motif.nf` is the standalone recon + motif entry (assembly + BAM in; mosdepth outputs, CBM motifs and DELFIES S2G out); the reconnaissance core now runs `MOSDEPTHCLASS` and no longer runs `SOFTCLIPENDS`, and mosdepth outputs are published (#70).
 - Per-locus graph closure approvals (`graph_approvals` samplesheet column) bound to the reference, primary GFA, and recipe; approved closures supersede overlapping BAM end edits while approved HiFi gap patches keep their liftover checks (#127).
+- `--auto_approve` delivers graph rows in one pass: it drafts a finish-scaffold recipe, per-end closure approvals and HiFi patch approvals that still pass every existing veto, and records them with per-item decisions in `graph_evidence/evidence/` for replay. A finish scaffold that reaches one telomere still contributes that end; this needs the `gfapdefinisher` container `sha256:2cc79397…` (gfapdefinisher #89) (#160).
+- With `--auto_approve`, graph rows with BAM evidence fill ends and rDNA gaps the graph left open with telomere-walker extensions and rDNA cassettes. Graph closures keep precedence, one fill applies per end, and fills that would repeat telomere, rDNA or other sequence already on the arm are withheld (`read_fallbacks.json`) (#164).
+- Closure approvals accept a `resolved` graph end (finish path already reaching its telomeric unitig) without spanning molecules when the approved port is that end's horizon port, so `--auto_approve` delivers scaffold-continuous ends from the graph; a graph end placed on several curated ends no longer blocks the end placed there alone; telomere checks in auto mode now require a canonical tract at the tip instead of scattered motif copies (#164).
 
 ### Fixed
 
