@@ -169,8 +169,34 @@ def place(fill, reference, target, closed_ends, closed_spans, guard, flank):
     return (at + len(left), at + len(left) + end - start), None, None
 
 
-def judge(fill, placement, target, graph_spans, earlier, motif, policy):
+def measure(fill, placement, target, graph_spans, earlier, motif, policy):
+    """Share of the fill's non-telomeric k-mers already present nearby, and where on the record they sit."""
     settings = policy["fallback"]
+    a, b = placement
+    k, reach = settings["kmer"], settings["neighbourhood_bp"]
+    telomere = kmers(motif * (k // len(motif) + 2), k)
+    signature = kmers(fill["signature"], k) - telomere
+    sources = [("arm_before", max(0, a - reach), target[max(0, a - reach):a]), ("arm_after", b, target[b:b + reach])]
+    sources += [("graph_sequence", start, text) for start, text in graph_spans]
+    sources += [("earlier_fallback", x, sequence) for (x, y), sequence in earlier if x < b + reach and a - reach < y]
+    shared, regions = set(), []
+    for label, offset, text in sources:
+        hits, first, last = set(), None, None
+        for i in range(len(text) - k + 1):
+            word = text[i:i + k]
+            if "N" not in word and (key := min(word, reverse_complement(word))) in signature:
+                hits.add(key)
+                first = offset + i if first is None else first
+                last = offset + i + k
+        if hits:
+            regions.append({"source": label, "start": first, "end": last, "shared_kmers": len(hits)})
+        shared |= hits
+    return {"signature_kmers": len(signature), "shared_kmers": len(shared),
+            "shared_kmer_fraction": round(len(shared) / len(signature), 4) if signature else 0.0,
+            "shared_regions": regions}
+
+
+def judge(fill, placement, target, overlap, motif, policy):
     a, b = placement
     side = fill["side"]
     if side and telomeric(target[b:] if side == "5p" else target[:a], motif, side, policy):
@@ -178,15 +204,7 @@ def judge(fill, placement, target, graph_spans, earlier, motif, policy):
     if fill["caps"] and not telomeric(fill["sequence"] + target[b:] if side == "5p" else target[:a] + fill["sequence"],
                                       motif, side, policy):
         return "fallback_tip_not_telomeric"
-    k, reach = settings["kmer"], settings["neighbourhood_bp"]
-    telomere = kmers(motif * (k // len(motif) + 2), k)
-    signature = kmers(fill["signature"], k) - telomere
-    if not signature:
-        return None
-    nearby = [target[max(0, a - reach):a], target[b:b + reach]] + graph_spans
-    nearby += [sequence for (x, y), sequence in earlier if x < b + reach and a - reach < y]
-    shared = len(signature & set().union(*(kmers(text, k) for text in nearby))) / len(signature)
-    if shared >= settings["max_shared_kmer_fraction"]:
+    if overlap["shared_kmer_fraction"] >= policy["fallback"]["max_shared_kmer_fraction"]:
         return "rdna_already_present_on_arm" if fill["source"] == "rdna_cassette" else "sequence_already_present_on_arm"
     return None
 
@@ -225,10 +243,12 @@ def apply_read_fallbacks(reference, base, plan_path, manifests, walker_dir, rdna
         if any(x < placement[1] and placement[0] < y or x == y == placement[0] for (x, y), _ in earlier):
             fill.update(status="withheld", reason="overlaps_another_fallback")
             continue
-        graph_spans = [targets[record][part["start"]:part["end"]] for part in layout["objects"][record]["parts"]
+        graph_spans = [(part["start"], targets[record][part["start"]:part["end"]])
+                       for part in layout["objects"][record]["parts"]
                        if "gap" not in part and part["source"] not in NON_GRAPH_SOURCES]
-        reason = judge(fill, placement, targets[record], graph_spans, [(span, f["sequence"]) for span, f in earlier],
-                       motif, policy)
+        fill["overlap"] = measure(fill, placement, targets[record], graph_spans,
+                                  [(span, f["sequence"]) for span, f in earlier], motif, policy)
+        reason = judge(fill, placement, targets[record], fill["overlap"], motif, policy)
         if reason:
             fill.update(status="withheld", reason=reason)
             continue
@@ -279,6 +299,8 @@ def apply_read_fallbacks(reference, base, plan_path, manifests, walker_dir, rdna
         if "start" in fill:
             row.update(reference_interval=[fill["start"], fill["end"]], fill_bp=len(fill["sequence"]),
                        fill_sha256=hashlib.sha256(fill["sequence"].encode()).hexdigest())
+        if "overlap" in fill:
+            row["overlap"] = fill["overlap"]
         if "final_interval" in fill:
             row["final_interval"] = fill["final_interval"]
         inventory.append(row)
