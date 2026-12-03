@@ -247,7 +247,7 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
         # A copy is the introduced one when no flagged partner copy outranks it (edited first, then later on the record).
         rivals = [rank(other) for other in segments if other is not seg and any(
             p["record"] == other["record"] and min(p["end"], other["end"]) - max(p["start"], other["start"])
-            >= 0.5 * (p["end"] - p["start"]) for p in seg["partners"])]
+            >= 0.5 * min(p["end"] - p["start"], other["length"]) for p in seg["partners"])]
         seg["role"] = "introduced" if all(rank(seg) >= rival for rival in rivals) else "retained_copy"
         overlapping = plan.overlaps(seg["record"], seg["start"], seg["end"])
         top = next(((part, bp) for part, bp in overlapping if part["source"] != "reference"), None) \
