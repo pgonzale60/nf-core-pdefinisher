@@ -110,7 +110,7 @@ def test_recipe_takes_the_covering_scaffold_and_orients_its_graph_caps(tmp_path,
     assert entry["cap_5p"] == {"source": "primary", "record": "u5", "strand": "+"}
     assert entry["cap_3p"] == {"source": "primary", "record": "u3", "strand": "+"}
     assert entry["gap_count"] == 1
-    assert reasons == {"II": "no_finish_scaffold_covers_chromosome"}
+    assert reasons == {"I": "caps:5p,3p", "II": "no_finish_scaffold_covers_chromosome"}
     assert recipe["reference_sha256"] == sha256(tmp_path / "reference.fa")
 
 
@@ -124,7 +124,19 @@ def test_recipe_skips_rival_scaffolds_and_untelomeric_ends(tmp_path):
     _, reasons = auto_approve.build_recipe(
         tmp_path / "scaffolds.fasta", tmp_path / "scaffolds.agp", paf, tmp_path / "reference.fa",
         tmp_path / "graph.gfa", {"I"}, "TTAGGG", POLICY)
-    assert reasons["I"] == "5p:scaffold_end_lacks_telomere_tract"
+    assert reasons["I"] == "5p:scaffold_end_lacks_telomere_tract;3p:scaffold_end_lacks_telomere_tract"
+
+
+def test_recipe_keeps_a_chromosome_whose_scaffold_reaches_one_telomere(tmp_path):
+    paf = finish_fixture(tmp_path)
+    gfa = tmp_path / "graph.gfa"
+    gfa.write_text(gfa.read_text().replace("TTAGGC\nS\tu_mid", "TTAGGCA\nS\tu_mid"))  # u3 now overhangs the scaffold
+    recipe, reasons = auto_approve.build_recipe(
+        tmp_path / "scaffolds.fasta", tmp_path / "scaffolds.agp", paf, tmp_path / "reference.fa",
+        gfa, {"I"}, "TTAGGC", POLICY)
+    [entry] = recipe["chromosomes"]
+    assert "cap_3p" not in entry and entry["cap_5p"]["record"] == "u5"
+    assert reasons["I"] == "caps:5p;open_3p:terminal_unitig_trimmed_in_scaffold"
 
 
 def test_curate_errors_map_to_the_recipe_chromosome():

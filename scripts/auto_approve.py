@@ -113,7 +113,10 @@ def telomeric(sequence, motif, side, policy):
 
 
 def build_recipe(scaffolds_fasta, scaffolds_agp, paf_rows, reference, primary_gfa, chromosomes, motif, policy):
-    """Draft one finish-scaffold recipe chromosome per curated chromosome whose scaffold has two graph caps."""
+    """Draft one finish-scaffold recipe chromosome per curated chromosome whose scaffold has a graph cap.
+
+    `reasons` explains every chromosome: why it is excluded, or which ends it caps and why any end stays open.
+    """
     reference_lengths = {name: len(seq) for name, seq in read_fasta(reference)}
     assigned, reasons = scaffold_assignments(paf_rows, reference_lengths, chromosomes & reference_lengths.keys(),
                                              policy)
@@ -132,7 +135,7 @@ def build_recipe(scaffolds_fasta, scaffolds_agp, paf_rows, reference, primary_gf
             continue
         # Scaffold orientation onto the curated chromosome decides which terminal component caps which end.
         outer = {"5p": first, "3p": last} if strand == "+" else {"5p": last, "3p": first}
-        caps = {}
+        caps, open_ends = {}, []
         for side, component in outer.items():
             cap_strand = component["strand"] if strand == "+" else flip(component["strand"])
             segment = segments.get(component["record"])
@@ -147,14 +150,18 @@ def build_recipe(scaffolds_fasta, scaffolds_agp, paf_rows, reference, primary_gf
             if reason is None and not telomeric(sequence, motif, side, policy):
                 reason = "scaffold_end_lacks_telomere_tract"
             if reason:
-                reasons[record] = f"{side}:{reason}"
-                break
-            caps[side] = cap
-        else:
-            entries.append({
-                "name": record, "parts": [{"source": "finish", "record": scaffold, "strand": strand}],
-                "cap_5p": caps["5p"], "cap_3p": caps["3p"], "gap_count": len(GAP.findall(sequence)),
-            })
+                open_ends.append(f"{side}:{reason}")
+            else:
+                caps[side] = cap
+        if not caps:
+            reasons[record] = ";".join(open_ends)
+            continue
+        # An open end keeps the curated sequence; only a capped end can carry an approved closure.
+        reasons[record] = ";".join([f"caps:{','.join(caps)}", *(f"open_{end}" for end in open_ends)])
+        entries.append({
+            "name": record, "parts": [{"source": "finish", "record": scaffold, "strand": strand}],
+            **{f"cap_{side}": cap for side, cap in caps.items()}, "gap_count": len(GAP.findall(sequence)),
+        })
     recipe = {"version": 1, **policy["recipe"], "generated_by": GENERATED_BY,
               "reference_sha256": sha256(reference), "chromosomes": entries}
     return recipe, reasons
@@ -163,7 +170,7 @@ def build_recipe(scaffolds_fasta, scaffolds_agp, paf_rows, reference, primary_gf
 def curate_failure_record(recipe, message):
     """Map a curate error message back to the recipe chromosome it names."""
     for entry in recipe["chromosomes"]:
-        names = {entry["name"], entry["cap_5p"]["record"], entry["cap_3p"]["record"],
+        names = {entry["name"], *(entry[key]["record"] for key in ("cap_5p", "cap_3p") if key in entry),
                  *(part["record"] for part in entry["parts"] if "record" in part)}
         if any(re.search(rf"(?<![\w.]){re.escape(name)}(?![\w.])", message) for name in names):
             return entry["name"]

@@ -302,7 +302,8 @@ def trace_recipe(recipe_path, fasta, sources, evidence_sources, out, finish_agp=
                 offset = append_source(parts, pieces, piece, seq[pos:], start + pos, offset)
         if "".join(pieces) != result[name]:
             raise ValueError(f"Recipe source coordinates fail to reconstruct {name}")
-        objects[name] = {"parts": parts, "caps": {side: chrom[f"cap_{side}"] for side in ("5p", "3p")}}
+        objects[name] = {"parts": parts,
+                         "caps": {side: chrom[f"cap_{side}"] for side in ("5p", "3p") if chrom.get(f"cap_{side}")}}
     out.write_text(json.dumps({
         "version": 1, "coordinate_system": "zero-based half-open in the oriented source",
         "fasta_sha256": sha256(fasta), "recipe_sha256": sha256(recipe_path),
@@ -641,8 +642,7 @@ def auto_recipe(args, scaffolds, finish_agp, scaffold_paf, chromosomes, policy, 
     for record in sorted(chromosomes):
         decisions.append({"item": "recipe_chromosome", "id": record,
                           "decision": "included" if record in included else "excluded",
-                          "reason": "finish_scaffold_with_two_graph_caps" if record in included
-                          else reasons.get(record, "not_in_curated_reference")})
+                          "reason": reasons.get(record, "not_in_curated_reference")})
     return (path, reviewed) if included else (None, None)
 
 

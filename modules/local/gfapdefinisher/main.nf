@@ -4,7 +4,7 @@ process GFAPDEFINISHER {
 
     // Packaged runtime: gfapdefinisher, Python 3.11, minimap2 2.30 and seqkit 2.10.0. See the
     // gfapdefinisher repository's docs/RELEASE.md for the source commit and build recipe.
-    container 'ghcr.io/pgonzale60/gfapdefinisher@sha256:34518faadd0793d707fcb1b63941e420ce6a3d594bc877b12efb82074d080d78'
+    container 'ghcr.io/pgonzale60/gfapdefinisher@sha256:2cc7939772857e3c0fba4bcb42038714c9560ea48a7fab4e2689671787ffeda0'
 
     input:
     tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),
