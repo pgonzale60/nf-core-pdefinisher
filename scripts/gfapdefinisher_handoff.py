@@ -551,10 +551,12 @@ def run_finishing(args, out):
             read_evidence.mkdir()
             for artifact in args.bam_evidence:
                 shutil.copyfile(artifact, read_evidence / artifact.name)
-        delivery = out / "assembly"
+        # Discovery mode has nothing approved to deliver: review the reference ends, publish evidence only.
+        mode = delivery_mode(args)
+        delivery = Path(workspace) / "assembly" if mode == "discovery" else out / "assembly"
         package(assembly, delivery, chromosomes, args.telomere.upper(), 3, args.recipe, plan,
                 reviewed_base=reviewed if assembly != reviewed else None)
-        if (mitochondrial := delivery / "mitochondrial.fasta").is_file():
+        if mode != "discovery" and (mitochondrial := delivery / "mitochondrial.fasta").is_file():
             edit_plan = json.loads(edit_plan_path.read_text())
             edit_plan["combined_assembly_sha256"] = edit_plan["delivery_sha256"]
             edit_plan["delivery_sha256"] = sha256(delivery / "assembly.fasta")
@@ -563,19 +565,31 @@ def run_finishing(args, out):
         report_delivery(delivery, candidates, placements, config, args.recipe,
                         closure_outcomes(json.loads(edit_plan_path.read_text())),
                         evidence / "curated_end_review.tsv")
-        assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence)
+        if mode != "discovery":
+            assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence)
         inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=args.recipe,
                       tiara=args.tiara, barrnap=args.barrnap, ont_paf=args.ont_paf, raw_ont_paf=raw_ont_paf,
                       end_candidates=typed_path if typed_path.is_file() else None,
                       ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, hifi_patch_approvals=args.hifi_patch_approvals,
                       graph_approvals=args.graph_approvals)
         (out / "inputs.json").write_text(json.dumps({
-            "mode": "approved_ends" if args.graph_approvals else ("reviewed_replay" if args.recipe else "discovery"),
+            "mode": mode,
             "native_phase_evidence": native_phase,
             "sha256": {key: sha256(path) for key, path in inputs.items() if path is not None},
             "end_archive_sha256": {name: sha256(args.end_archive / name) for name in ARCHIVE_FILES},
             "bam_evidence_sha256": {path.name: sha256(path) for path in sorted(args.bam_evidence)},
         }, indent=2) + "\n")
+
+
+def delivery_mode(args):
+    """Name what the run delivers; discovery runs carry no approval or reviewed recipe to apply."""
+    if args.graph_approvals:
+        return "approved_ends"
+    if args.recipe:
+        return "reviewed_replay"
+    if args.hifi_patch_approvals:
+        return "approved_patches"
+    return "discovery"
 
 
 def main():
