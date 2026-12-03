@@ -68,16 +68,21 @@ def test_drafts_abstain_with_a_reason(tmp_path, change, policy, reason):
     assert decisions[0]["decision"] == "abstained" and decisions[0]["reason"] == reason
 
 
-def test_two_graph_ends_on_one_curated_end_both_abstain(tmp_path):
+@pytest.mark.parametrize(("second", "reasons"), [
+    ("I:5p:+:0:0:60", {"S:5p": "curated_end_claimed_by_several_graph_ends",
+                       "T:3p": "curated_end_claimed_by_several_graph_ends"}),
+    # A shared subtelomere placed on two curated ends does not block the end placed there alone.
+    ("I:5p:+:0:0:60;I:3p:-:0:0:60", {"S:5p": "policy_criteria_met", "T:3p": "several_curated_placements"}),
+])
+def test_a_curated_end_claimed_by_two_uniquely_placed_graph_ends_abstains(tmp_path, second, reasons):
     s = scenario(tmp_path)
     reference = dict(read_fasta(s["reference"]))
-    rows = [s["row"], {**s["row"], "end_id": "T:3p"}]
+    rows = [s["row"], {**s["row"], "end_id": "T:3p", "curated_end_candidates": second}]
     proposals = graph_proposals({name: len(seq) for name, seq in reference.items()}, rows)
-    closures, decisions = auto_approve.closure_approvals(
+    _, decisions = auto_approve.closure_approvals(
         proposals, {**typed_end(rows[0]), **typed_end(rows[1])}, json.loads(s["plan"].read_text()), reference,
         dict(read_fasta(s["reviewed"])), {"I"}, {**POLICY, "anchor_bp": 40})
-    assert closures == []
-    assert {d["reason"] for d in decisions} == {"curated_end_claimed_by_several_graph_ends"}
+    assert {d["id"]: d["reason"] for d in decisions} == reasons
 
 
 def test_anchor_slides_inward_past_a_repeated_window(tmp_path):

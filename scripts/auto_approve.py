@@ -215,7 +215,9 @@ def closure_approvals(proposals, typed_ends, layout, reference_records, reviewed
         hits = {(a["record"], a["side"], a["strand"]) for a in proposal["evidence"]["reference_alignments"]
                 if a["mapq"] >= min_mapq and a["record"] in chromosomes}
         placements[end_id] = hits
-        for record, side, _ in hits:
+        # A graph end placed on several curated ends (a shared subtelomere) abstains itself and claims none of them.
+        if len(hits) == 1:
+            record, side, _ = next(iter(hits))
             claims[record, side].add(end_id)
     typed_candidates = {c["candidate_id"]: c for end in typed_ends.values() for c in end["candidates"]}
     closures, decisions = [], []
