@@ -18,13 +18,14 @@ process GFAPDEFINISHER {
     path assessment_lib
     val executable
 
+    // Discovery runs (no recipe or approvals) publish graph_evidence only, never an unedited "curated" assembly.
     output:
-    tuple val(meta), path("${meta.id}.curated.fasta*"), emit: curated_fasta
-    tuple val(meta), path("${meta.id}.curated.agp"), emit: curated_agp
-    tuple val(meta), path("${meta.id}.components.fasta"), emit: components_fasta
+    tuple val(meta), path("${meta.id}.curated.fasta*"), optional: true, emit: curated_fasta
+    tuple val(meta), path("${meta.id}.curated.agp"), optional: true, emit: curated_agp
+    tuple val(meta), path("${meta.id}.components.fasta"), optional: true, emit: components_fasta
     tuple val(meta), path("${meta.id}.mitochondrial.fasta"), optional: true, emit: mitochondrial_fasta
     tuple val(meta), path('graph_evidence'), emit: evidence
-    tuple val(meta), path("${meta.id}.final_assembly_assessment.json"), emit: assessment
+    tuple val(meta), path("${meta.id}.final_assembly_assessment.json"), optional: true, emit: assessment
 
     script:
     def inputs = [raw_gfa: raw_gfa, tiara: tiara, barrnap: barrnap, ont_paf: ont_paf, raw_ont_paf: raw_ont_paf,
@@ -45,24 +46,30 @@ process GFAPDEFINISHER {
         --threads ${task.cpus} \\
         --outdir graph_evidence \\
         ${inputs} ${bam_args}
-    if [[ -f graph_evidence/assembly/assembly.fasta ]]; then
-        ln graph_evidence/assembly/assembly.fasta "${meta.id}.curated.fasta"
-    else
-        ln graph_evidence/assembly/assembly.fasta.gz "${meta.id}.curated.fasta.gz"
+    if [[ -d graph_evidence/assembly ]]; then
+        if [[ -f graph_evidence/assembly/assembly.fasta ]]; then
+            ln graph_evidence/assembly/assembly.fasta "${meta.id}.curated.fasta"
+        else
+            ln graph_evidence/assembly/assembly.fasta.gz "${meta.id}.curated.fasta.gz"
+        fi
+        ln graph_evidence/assembly/assembly.agp "${meta.id}.curated.agp"
+        ln graph_evidence/assembly/components.fasta "${meta.id}.components.fasta"
+        if [[ -f graph_evidence/assembly/mitochondrial.fasta ]]; then
+            ln graph_evidence/assembly/mitochondrial.fasta "${meta.id}.mitochondrial.fasta"
+        fi
+        ln graph_evidence/evidence/final_assembly_assessment.json "${meta.id}.final_assembly_assessment.json"
     fi
-    ln graph_evidence/assembly/assembly.agp "${meta.id}.curated.agp"
-    ln graph_evidence/assembly/components.fasta "${meta.id}.components.fasta"
-    if [[ -f graph_evidence/assembly/mitochondrial.fasta ]]; then
-        ln graph_evidence/assembly/mitochondrial.fasta "${meta.id}.mitochondrial.fasta"
-    fi
-    ln graph_evidence/evidence/final_assembly_assessment.json "${meta.id}.final_assembly_assessment.json"
     """
 
     stub:
     def fasta_suffix = recipe || !assembly.name.endsWith('.gz') ? '' : '.gz'
+    def delivers = recipe || hifi_patch_approvals || graph_approvals
     """
     mkdir graph_evidence
-    touch "${meta.id}.curated.fasta${fasta_suffix}" "${meta.id}.curated.agp" "${meta.id}.components.fasta"
-    touch graph_evidence/inputs.json "${meta.id}.final_assembly_assessment.json"
+    touch graph_evidence/inputs.json
+    if ${delivers ? 'true' : 'false'}; then
+        touch "${meta.id}.curated.fasta${fasta_suffix}" "${meta.id}.curated.agp" "${meta.id}.components.fasta"
+        touch "${meta.id}.final_assembly_assessment.json"
+    fi
     """
 }
