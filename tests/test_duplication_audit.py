@@ -129,3 +129,24 @@ def test_third_copy_of_an_input_duplicate_is_flagged(tmp_path):
     summary, _ = run(tmp_path, original, delivered, plan)
     assert summary["count"] == 1
     assert list(summary["per_edit"]) == ["hifi_gap_patch:gap_7"]
+
+
+def test_inverted_pair_inside_one_edit_counts_once(tmp_path):
+    arm = seq(7000)
+    original = {"I": seq(25000)}
+    fill = seq(1500) + arm + seq(3000) + reverse_complement(arm) + seq(1500)
+    delivered = {"I": original["I"] + fill}
+    plan = {"I": parts(("reference", "I", 25000), ("finish", "SUPER_2", len(fill)))}
+    summary, document = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 1
+    assert summary["bp"] == pytest.approx(7000, abs=300)
+    assert sorted(seg["role"] for seg in document["segments"]) == ["introduced", "retained_copy"]
+
+
+def test_dispersed_tandem_array_with_many_copies_is_not_flagged(tmp_path):
+    unit = seq(300)
+    original = {"I": seq(20000) + seq(300) * 3 + seq(5000)}
+    delivered = {"I": original["I"] + seq(3000) + unit * 25 + seq(3000)}
+    plan = {"I": parts(("reference", "I", len(original["I"])), ("telomere_walker", "I:3p", len(delivered["I"]) - len(original["I"])))}
+    summary, _ = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 0

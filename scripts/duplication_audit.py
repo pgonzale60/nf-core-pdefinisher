@@ -24,7 +24,7 @@ from final_assessment import terminal_repeats  # noqa: E402
 from package_reviewed_assembly import read_fasta, sha256  # noqa: E402
 
 SETTINGS = ("min_bp", "min_alignment_bp", "min_identity", "preset", "merge_gap_bp", "repeat_family_copies",
-            "max_secondary", "telomere_fraction")
+            "max_secondary", "telomere_fraction", "tandem_span_bp")
 TSV_FIELDS = ("record", "start", "end", "length", "role", "delivery_copies", "input_copies", "relation",
               "partners", "edit", "edit_fraction", "edit_id")
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
@@ -218,27 +218,37 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
         if end - start < settings["min_bp"] or is_telomeric(sequences[record][start:end], motif, settings["telomere_fraction"]):
             continue
         run = {**run, "start": start, "end": end, "length": end - start}
-        if plan.edited_bp(record, start, end, {"rdna_cassette"}) >= 0.5 * run["length"]:
-            excluded.append({**run, "reason": "rdna_cassette_array"})
-            continue
         need = min(settings["min_alignment_bp"], run["length"] // 2)
         partners = []
         for ps, pe, strand, other, os_, oe in by_record[record]:
             if min(pe, end) - max(ps, start) >= need:
-                partners.append({"record": other, "start": os_, "end": oe,
-                                 "relation": ("direct" if strand == "+" else "inverted")
-                                 + ("_same_record" if other == record else "_cross_record")})
+                partner = {"record": other, "start": os_, "end": oe,
+                           "relation": ("direct" if strand == "+" else "inverted")
+                           + ("_same_record" if other == record else "_cross_record")}
+                if partner not in partners:
+                    partners.append(partner)
         run["partners"] = partners
+        if any(plan.edited_bp(r, s_, e_, {"rdna_cassette"}) >= 0.5 * (e_ - s_)
+               for r, s_, e_ in [(record, start, end)] + [(p["record"], p["start"], p["end"]) for p in partners]):
+            excluded.append({**run, "reason": "rdna_cassette_array"})
+            continue
+        near = [p for p in partners if p["relation"] == "direct_same_record"
+                and abs(p["start"] - start) <= settings["tandem_span_bp"]]
+        if run["delivery_copies"] >= settings["repeat_family_copies"] and 2 * len(near) >= len(partners):
+            excluded.append({**run, "reason": "tandem_array"})
+            continue
         run["edit_fraction"] = round(edit_fraction(record, start, end), 4)
         segments.append(run)
 
-    def rank(record, start, end):
-        return (edit_fraction(record, start, end) >= 0.5, order.get(record, -1), start)
+    def rank(seg):
+        return (seg["edit_fraction"] >= 0.5, order.get(seg["record"], -1), seg["start"])
 
     for seg in segments:
-        mine = rank(seg["record"], seg["start"], seg["end"])
-        seg["role"] = "introduced" if all(
-            mine >= rank(p["record"], p["start"], p["end"]) for p in seg["partners"]) else "retained_copy"
+        # A copy is the introduced one when no flagged partner copy outranks it (edited first, then later on the record).
+        rivals = [rank(other) for other in segments if other is not seg and any(
+            p["record"] == other["record"] and min(p["end"], other["end"]) - max(p["start"], other["start"])
+            >= 0.5 * (p["end"] - p["start"]) for p in seg["partners"])]
+        seg["role"] = "introduced" if all(rank(seg) >= rival for rival in rivals) else "retained_copy"
         overlapping = plan.overlaps(seg["record"], seg["start"], seg["end"])
         top = next(((part, bp) for part, bp in overlapping if part["source"] != "reference"), None) \
             or (overlapping[0] if overlapping else None)
@@ -272,7 +282,7 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
         writer.writerow(TSV_FIELDS)
         for seg in segments:
-            partners = ";".join(f"{p['record']}:{p['start']}-{p['end']}" for p in seg["partners"])
+            partners = ";".join(f"{p['record']}:{p['start']}-{p['end']}" for p in seg["partners"][:10])
             writer.writerow([seg["record"], seg["start"], seg["end"], seg["length"], seg["role"],
                              seg["delivery_copies"], seg["input_copies"], ",".join(seg["relations"]), partners,
                              seg["edit"], seg["edit_fraction"], seg["edit_id"]])

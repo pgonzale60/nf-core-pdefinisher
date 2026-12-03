@@ -29,7 +29,7 @@ The **finished germline T2T** field requires assigned germline caps at every dec
 
 Every graph delivery is compared with its input assembly. `evidence/duplication_audit.json` and `duplication_audit.tsv` list runs of at least `min_bp` (2 kb by default) whose copy number in the delivered nuclear sequence exceeds the copy number of the same sequence in the input. Direct and inverted (foldback) copies are reported, on the same record or across records. Each copy carries its role (`introduced` for the copy the edit contributed, `retained_copy` for the partner it duplicates), its alignment partners and the assembly-plan part (`<source>:<record>`) it was attributed to. `introduced_duplications` in `final_assembly_assessment.json` summarises the count, base pairs and per-edit totals, and `CURATIONSUMMARY` shows them in the per-genome matrix and TSV.
 
-Repeats at equal copy number in the input, input families at or above `repeat_family_copies`, terminal telomere tracts and rDNA cassette fills are not flagged. The audit is report-only: it never changes the delivered sequence. Attribution needs the assembly plan; without one the flagged copy is labelled `unattributed`.
+Repeats at equal copy number in the input, input families at or above `repeat_family_copies`, terminal telomere tracts, tandem arrays (at least `repeat_family_copies` delivered copies, mostly direct hits within `tandem_span_bp`) and rDNA cassette fills are not flagged. The audit is report-only: it never changes the delivered sequence. Attribution needs the assembly plan; without one the flagged copy is labelled `unattributed`.
 
 ## Cohort summary and run provenance
 
