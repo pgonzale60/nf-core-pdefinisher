@@ -173,10 +173,22 @@ def test_inverted_repeat_inside_one_unitig_away_from_joins_is_not_audited(tmp_pa
     assert "assembler_supported" not in summary
 
 
-def test_dispersed_tandem_array_with_many_copies_is_not_flagged(tmp_path):
+def test_array_with_many_copies_is_a_repeat_family_and_not_flagged(tmp_path):
     unit = seq(300)
     original = {"I": seq(20000) + seq(300) * 3 + seq(5000)}
     delivered = {"I": original["I"] + seq(3000) + unit * 25 + seq(3000)}
     plan = {"I": parts(("reference", "I", len(original["I"])), ("telomere_walker", "I:3p", len(delivered["I"]) - len(original["I"])))}
     summary, _ = run(tmp_path, original, delivered, plan)
     assert summary["count"] == 0
+
+
+def test_two_new_copies_of_one_input_sequence_are_both_introduced(tmp_path):
+    block = seq(5000)
+    original = {"I": seq(12000) + block + seq(20000)}
+    fill = seq(2000) + block + seq(3000) + reverse_complement(block) + seq(2000)
+    delivered = {"I": original["I"] + fill}
+    plan = {"I": parts(("reference", "I", len(original["I"])), ("hifi_gap_patch", "gap_3", len(fill)))}
+    summary, document = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 2
+    assert summary["bp"] == pytest.approx(10000, abs=1500)
+    assert {seg["relations"][0] for seg in document["segments"]} == {"direct_same_record", "inverted_same_record"}

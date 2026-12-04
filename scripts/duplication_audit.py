@@ -9,7 +9,7 @@ dropped. For each delivered position the number of delivered copies (direct or i
 another) is compared with the number of input copies. Runs of at least `min_bp` where the delivery holds more
 copies and that touch a join (within `seam_margin_bp`) or lie in an inserted part are reported as introduced
 duplications, attributed to the assembly-plan part that supplies them. Repeats at equal copy number in the input,
-input families, tandem arrays, telomere tracts and rDNA cassette fills are not reported. Gains wholly inside one
+repeat families, telomere tracts and rDNA cassette fills are not reported. Gains wholly inside one
 assembled piece away from any join are not audited, and a delivery without an assembly plan has no known joins.
 """
 
@@ -28,7 +28,7 @@ from final_assessment import terminal_repeats  # noqa: E402
 from package_reviewed_assembly import read_fasta, sha256  # noqa: E402
 
 SETTINGS = ("min_bp", "min_alignment_bp", "min_identity", "preset", "merge_gap_bp", "repeat_family_copies",
-            "max_secondary", "secondary_ratio", "telomere_fraction", "tandem_span_bp", "seam_margin_bp",
+            "max_secondary", "secondary_ratio", "telomere_fraction", "seam_margin_bp",
             "seam_window_bp", "tile_bp", "max_insert_bp")
 GRAPH_SOURCES = ("reference", "primary", "raw", "finish")
 TSV_FIELDS = ("record", "start", "end", "length", "role", "delivery_copies", "input_copies", "relation",
@@ -98,7 +98,7 @@ def gain_runs(events, lengths, family_copies):
         for pos, d_del, d_in in items + [(lengths[record], 0, 0)]:
             if pos > position:
                 copies_del, copies_in = 1 + delivered, max(1, inputs)
-                if copies_del > copies_in and copies_in < family_copies:
+                if copies_in < copies_del < family_copies:
                     if run and run[1] == position and run[3:] == [copies_del, copies_in]:
                         run[1] = pos
                     else:
@@ -279,23 +279,35 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
                for r, s_, e_ in [(record, start, end)] + [(p["record"], p["start"], p["end"]) for p in partners]):
             excluded.append({**run, "reason": "rdna_cassette_array"})
             continue
-        near = [p for p in partners if p["relation"] == "direct_same_record"
-                and abs(p["start"] - start) <= settings["tandem_span_bp"]]
-        if run["delivery_copies"] >= settings["repeat_family_copies"] and 2 * len(near) >= len(partners):
-            excluded.append({**run, "reason": "tandem_array"})
-            continue
         run["edit_fraction"] = round(edit_fraction(record, start, end), 4)
         segments.append(run)
 
     def rank(seg):
         return (seg["edit_fraction"] >= 0.5, order.get(seg["record"], -1), seg["start"])
 
+    # Copies that align to each other form a group. A group holds copies_in input copies and copies_del delivered
+    # ones, so its gain is the difference: the edited, later copies are the introduced ones and the rest were retained.
+    parent = list(range(len(segments)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, seg in enumerate(segments):
+        for j, other in enumerate(segments):
+            if i != j and any(p["record"] == other["record"] and min(p["end"], other["end"]) - max(p["start"], other["start"])
+                              >= 0.5 * min(p["end"] - p["start"], other["length"]) for p in seg["partners"]):
+                parent[find(i)] = find(j)
+    groups = defaultdict(list)
+    for i, seg in enumerate(segments):
+        groups[find(i)].append(seg)
+    for members in groups.values():
+        gain = max(seg["delivery_copies"] - seg["input_copies"] for seg in members)
+        for number, seg in enumerate(sorted(members, key=rank, reverse=True)):
+            seg["role"] = "introduced" if number < gain else "retained_copy"
     for seg in segments:
-        # A copy is the introduced one when no flagged partner copy outranks it (edited first, then later on the record).
-        rivals = [rank(other) for other in segments if other is not seg and any(
-            p["record"] == other["record"] and min(p["end"], other["end"]) - max(p["start"], other["start"])
-            >= 0.5 * min(p["end"] - p["start"], other["length"]) for p in seg["partners"])]
-        seg["role"] = "introduced" if all(rank(seg) >= rival for rival in rivals) else "retained_copy"
         overlapping = plan.overlaps(seg["record"], seg["start"], seg["end"])
         top = next(((part, bp) for part, bp in overlapping if part["source"] != "reference"), None) \
             or (overlapping[0] if overlapping else None)
