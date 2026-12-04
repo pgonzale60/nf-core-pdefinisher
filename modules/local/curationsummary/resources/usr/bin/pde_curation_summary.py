@@ -266,7 +266,7 @@ def parse_sample_record(sc):
     data["nuclear_gaps"] = gap.get("nuclear_gaps")
     data["gaps_outside_nuclear_scope"] = gap.get("gaps_outside_nuclear_scope")
     data["evidence_route"] = "bam"
-    data["introduced_duplications"] = data["introduced_duplication_bp"] = data["assembler_supported_duplications"] = None
+    data["introduced_duplications"] = data["introduced_duplication_bp"] = None
 
     data["tier"] = classify_tier(data)
     return data
@@ -308,7 +308,6 @@ def assessment_final_state(assessment):
     return {
         "introduced_duplications": duplications["count"] if duplications else None,
         "introduced_duplication_bp": duplications["bp"] if duplications else None,
-        "assembler_supported_duplications": duplications["assembler_supported"]["count"] if duplications else None,
         "chromosomes_count": len(assessment["nuclear_chromosomes"]),
         "total_termini": total_termini,
         "post_capped": post_capped,
@@ -638,7 +637,7 @@ def generate_markdown_report(prefix, agg, samples_data):
         conserved_str = NA_MD if s["mathematically_conserved"] is None else ("Yes" if s["mathematically_conserved"] else "No")
         non_rdna_delta_str = _n(s["non_rdna_delta_bp"], "+,")
         delta_str = _n(s["delta_bp"], "+,")
-        dup_str = NA_MD if s["introduced_duplications"] is None else f"{s['introduced_duplications']} / {s['introduced_duplication_bp']:,}" + (f" (+{s['assembler_supported_duplications']} assembler-supported)" if s["assembler_supported_duplications"] else "")
+        dup_str = NA_MD if s["introduced_duplications"] is None else f"{s['introduced_duplications']} / {s['introduced_duplication_bp']:,}"
         ends_str = (
             f"{_n(s['germline_cap_termini'])}/{_n(s['somatic_boundary_termini'])}/{_n(s['unresolved_termini'])}"
         )
@@ -842,7 +841,6 @@ def generate_tsv_table(samples_data):
         "gaps_outside_nuclear_scope",
         "introduced_duplications",
         "introduced_duplication_bp",
-        "assembler_supported_duplications",
     ]
 
     lines = ["\t".join(fields)]

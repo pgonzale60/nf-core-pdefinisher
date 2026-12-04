@@ -205,8 +205,7 @@ class TestCurationSummary(unittest.TestCase):
                 json.dump(assessment, handle)
             self.assertEqual(sample_from_assessment_path(path), "graph_only")
             graph_only = parse_assessment_record("graph_only", load_scorecard(path))
-            assessment["introduced_duplications"] = {"count": 2, "bp": 7300, "per_edit": {"telomere_walker:I:5p": {"count": 2, "bp": 7300}},
-                                                "assembler_supported": {"count": 3, "bp": 20000, "per_edit": {}}}
+            assessment["introduced_duplications"] = {"count": 2, "bp": 7300, "per_edit": {"telomere_walker:I:5p": {"count": 2, "bp": 7300}}}
             with open(path, "w") as handle:
                 json.dump(assessment, handle)
             with_dups = parse_assessment_record("graph_only", load_scorecard(path))
@@ -248,8 +247,7 @@ class TestCurationSummary(unittest.TestCase):
         self.assertIn("`graph_only`", generate_markdown_report("TEST_COHORT", agg, samples))
         dup_tsv = generate_tsv_table([with_dups]).splitlines()
         self.assertEqual(dup_tsv[1].split("\t")[dup_tsv[0].split("\t").index("introduced_duplication_bp")], "7300")
-        self.assertEqual(with_dups["assembler_supported_duplications"], 3)
-        self.assertIn("| 2 / 7,300 (+3 assembler-supported) |", generate_markdown_report("TEST_COHORT", compute_cohort_aggregates([with_dups]), [with_dups]))
+        self.assertIn("| 2 / 7,300 |", generate_markdown_report("TEST_COHORT", compute_cohort_aggregates([with_dups]), [with_dups]))
 
     def test_satellite_scaffold_junctions_reported_apart_from_baseline_gaps(self):
         cap5, cap3, core = "GCCTAA" * 20, "TTAGGC" * 20, "ACGT" * 50
