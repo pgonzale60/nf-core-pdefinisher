@@ -18,6 +18,7 @@ from package_reviewed_assembly import append_layout_slice, package, read_fasta, 
 from curation_edit_plan import decide, graph_proposals
 from approved_hifi_patches import apply_approved_patches, reference_layout
 from read_fallback import apply_read_fallbacks
+from duplication_audit import audit as audit_duplications, load_settings as load_audit_settings
 from final_assessment import assess_final_assembly, end_tsv_lines, read_agp
 
 
@@ -209,9 +210,13 @@ def report_delivery(delivery, candidates, placements, config, recipe, closures, 
     write_rows(out, list(records[0]), records)
 
 
-def assess_delivery(delivery, chromosomes, motif, min_repeats, out):
+def delivered_fasta(delivery):
+    return next(path for path in (delivery / "assembly.fasta", delivery / "assembly.fasta.gz") if path.is_file())
+
+
+def assess_delivery(delivery, chromosomes, motif, min_repeats, out, duplications):
     """Run the shared final-assembly evaluator over the packaged nuclear FASTA/AGP."""
-    fasta = next(path for path in (delivery / "assembly.fasta", delivery / "assembly.fasta.gz") if path.is_file())
+    fasta = delivered_fasta(delivery)
     sequences = dict(read_fasta(fasta))
     if (mitochondrial := delivery / "mitochondrial.fasta").is_file():
         sequences.update(read_fasta(mitochondrial))
@@ -224,6 +229,7 @@ def assess_delivery(delivery, chromosomes, motif, min_repeats, out):
     assessment = assess_final_assembly(
         sequences, read_agp(delivery / "assembly.agp"), chromosomes, motif, min_repeats, evidence, sorted(chromosomes)
     )
+    assessment["introduced_duplications"] = duplications
     (out / "final_assembly_assessment.json").write_text(json.dumps(assessment, indent=2) + "\n")
     (out / "final_assembly_ends.tsv").write_text("\n".join(end_tsv_lines(assessment)) + "\n")
     return assessment
@@ -606,7 +612,11 @@ def run_finishing(args, out):
                         closure_outcomes(json.loads(edit_plan_path.read_text())),
                         evidence / "curated_end_review.tsv")
         if mode != "discovery":
-            assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence)
+            duplications = audit_duplications(
+                args.curated, delivered_fasta(delivery), delivery / "assembly_plan.json", edit_plan_path, chromosomes,
+                args.telomere.upper(), load_audit_settings(args.audit_policy), args.threads, evidence,
+                finish_agp if finish_agp.is_file() else None)
+            assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence, duplications)
         inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=recipe,
                       tiara=args.tiara, barrnap=args.barrnap, ont_paf=args.ont_paf, raw_ont_paf=raw_ont_paf,
                       end_candidates=typed_path if typed_path.is_file() else None,
@@ -680,6 +690,8 @@ def main():
     parser.add_argument("--auto-approve", action="store_true",
                         help="Draft the missing recipe and approvals from the evidence and deliver in one pass")
     parser.add_argument("--auto-approve-policy", type=Path)
+    parser.add_argument("--audit-policy", type=Path, required=True,
+                        help="Policy JSON holding the duplication_audit thresholds")
     args = parser.parse_args()
     if args.outdir.exists():
         parser.error(f"Output already exists: {args.outdir}")

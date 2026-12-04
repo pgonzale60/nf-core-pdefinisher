@@ -267,7 +267,8 @@ def test_single_pass_delivery_replays_from_its_generated_documents(tmp_path):
     def handoff(out, *extra):
         subprocess.run([sys.executable, scripts / "gfapdefinisher_handoff.py", "--curated", tmp_path / "curated.fa",
                         "--gfa", tmp_path / "graph.gfa", "--end-archive", tmp_path / "archive", "--chromosomes", "I,II",
-                        "--gfapdefinisher", fake, "--threads", "1", "--outdir", out, *extra],
+                        "--gfapdefinisher", fake, "--threads", "1", "--outdir", out,
+                        "--audit-policy", scripts.parent / "assets/auto_approve_policy.json", *extra],
                        check=True, env=env, capture_output=True)
         return json.loads((out / "inputs.json").read_text())
 
@@ -284,7 +285,11 @@ def test_single_pass_delivery_replays_from_its_generated_documents(tmp_path):
     delivered = dict(read_fasta(tmp_path / "auto/assembly/assembly.fasta"))
     assert delivered["I"] == cap5 + core + cap3
     assert delivered["II"] == dict(read_fasta(tmp_path / "curated.fa"))["II"]
-    assert json.loads((evidence / "final_assembly_assessment.json").read_text())["end_caps_complete"] is False
+    assessment = json.loads((evidence / "final_assembly_assessment.json").read_text())
+    assert assessment["end_caps_complete"] is False
+    assert assessment["introduced_duplications"] == {
+        "count": 0, "bp": 0, "per_edit": {}, "assembler_supported": {"count": 0, "bp": 0, "per_edit": {}}}
+    assert json.loads((evidence / "duplication_audit.json").read_text())["summary"]["count"] == 0
 
     replay = handoff(tmp_path / "replay", "--recipe", evidence / "auto_recipe.json",
                      "--graph-approvals", evidence / "graph_closure_approvals.json")

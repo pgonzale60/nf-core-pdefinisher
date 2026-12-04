@@ -116,6 +116,7 @@ workflow PDEFINISHER {
         file("${projectDir}/modules/local/curationevaluator/resources/usr/lib/final_assessment.py", checkIfExists: true),
         file("${projectDir}/scripts/auto_approve.py", checkIfExists: true),
         file("${projectDir}/scripts/read_fallback.py", checkIfExists: true),
+        file("${projectDir}/scripts/duplication_audit.py", checkIfExists: true),
         file(params.auto_approve_policy, checkIfExists: true),
         params.gfapdefinisher,
         params.auto_approve,

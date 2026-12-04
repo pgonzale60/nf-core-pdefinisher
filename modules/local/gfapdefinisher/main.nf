@@ -19,6 +19,7 @@ process GFAPDEFINISHER {
     path assessment_lib
     path auto_approve_script
     path read_fallback_script
+    path duplication_audit_script
     path auto_approve_policy
     val executable
     val auto_approve
@@ -51,6 +52,7 @@ process GFAPDEFINISHER {
         --telomere "${meta.telomere_repeat}" \\
         --gfapdefinisher "${executable}" \\
         --threads ${task.cpus} \\
+        --audit-policy "${auto_approve_policy}" \\
         --outdir graph_evidence \\
         ${inputs} ${bam_args} ${auto_args}
     if [[ -d graph_evidence/assembly ]]; then

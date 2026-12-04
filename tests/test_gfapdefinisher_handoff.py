@@ -154,8 +154,10 @@ def test_delivery_assessment_uses_package_agp_provenance(tmp_path):
     delivery = tmp_path / "package"
     package(fasta, delivery, {"I"}, "TTAGGC", 3)
 
-    result = gfapdefinisher_handoff.assess_delivery(delivery, {"I"}, "TTAGGC", 3, tmp_path)
+    result = gfapdefinisher_handoff.assess_delivery(
+        delivery, {"I"}, "TTAGGC", 3, tmp_path, {"count": 0, "bp": 0, "per_edit": {}})
 
+    assert json.loads((tmp_path / "final_assembly_assessment.json").read_text())["introduced_duplications"]["count"] == 0
     assert result["mitochondrial_records"] == ["MT"]
     assert result["end_caps_complete"]
     assert [gap["basis"] for gap in result["unsupported_nuclear_gaps"]] == ["contig/no/na"]
