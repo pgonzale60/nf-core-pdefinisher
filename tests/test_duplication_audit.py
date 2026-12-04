@@ -66,7 +66,7 @@ def test_introduced_direct_duplication_is_flagged_and_attributed(tmp_path):
     introduced = next(seg for seg in document["segments"] if seg["role"] == "introduced")
     assert introduced["relations"] == ["direct_same_record"]
     assert introduced["start"] >= len(original["I"])
-    assert {seg["role"] for seg in document["segments"]} == {"introduced", "retained_copy"}
+    assert [seg["role"] for seg in document["segments"]] == ["introduced"]
 
 
 def test_introduced_foldback_is_flagged_across_chromosomes(tmp_path):
@@ -107,7 +107,7 @@ def test_telomere_tract_is_not_a_duplication(tmp_path):
     assert summary["count"] == 0
 
 
-def test_report_only_attribution_without_plan(tmp_path):
+def test_delivery_without_a_plan_has_no_known_joins_and_is_left_unchanged(tmp_path):
     block = seq(6000)
     original = {"I": seq(10000) + block + seq(10000)}
     delivered = {"I": original["I"] + block}
@@ -116,8 +116,10 @@ def test_report_only_attribution_without_plan(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     summary = audit(source, delivery, None, None, {"I"}, MOTIF, SETTINGS, 2, out)
-    assert summary["count"] == 1 and list(summary["per_edit"]) == ["unattributed"]
-    assert sha256(delivery) == json.loads((out / "duplication_audit.json").read_text())["delivery_sha256"]
+    document = json.loads((out / "duplication_audit.json").read_text())
+    assert summary["count"] == 0 and not document["plan_available"] and document["audited_bp"] == 0
+    assert sha256(delivery) == document["delivery_sha256"]
+
 
 
 def test_third_copy_of_an_input_duplicate_is_flagged(tmp_path):
@@ -157,28 +159,36 @@ def finish_case(tmp_path, *component_lengths):
     return summary, json.loads((out / "duplication_audit.json").read_text())
 
 
-def test_inverted_pair_through_a_component_junction_is_an_edit_seam_and_counts_once(tmp_path):
+def test_inverted_pair_through_a_component_junction_is_audited_and_counts_once(tmp_path):
     # The finish scaffold joins two unitigs in the middle of the first inverted copy.
     summary, document = finish_case(tmp_path, 5000, 15000)
     assert summary["count"] == 1
-    assert summary["bp"] == pytest.approx(7000, abs=300)
-    assert summary["assembler_supported"]["count"] == 0
-    assert sorted(seg["role"] for seg in document["segments"]) == ["introduced", "retained_copy"]
-    assert {seg["class"] for seg in document["segments"]} == {"edit_seam"}
+    assert summary["bp"] == pytest.approx(7000, abs=1500)
+    assert [seg["role"] for seg in document["segments"]] == ["introduced"]
 
 
-def test_inverted_repeat_inside_one_unitig_is_assembler_supported_and_not_counted(tmp_path):
+def test_inverted_repeat_inside_one_unitig_away_from_joins_is_not_audited(tmp_path):
     summary, document = finish_case(tmp_path, 1500 + 7000 + 3000 + 7000 + 1500)
-    assert summary["count"] == 0 and summary["bp"] == 0
-    assert summary["assembler_supported"]["count"] == 1
-    assert summary["assembler_supported"]["per_edit"]["finish:SUPER_2"]["bp"] == pytest.approx(7000, abs=300)
-    assert {seg["class"] for seg in document["segments"]} == {"assembler_supported"}
+    assert summary["count"] == 0 and document["segments"] == []
+    assert "assembler_supported" not in summary
 
 
-def test_dispersed_tandem_array_with_many_copies_is_not_flagged(tmp_path):
+def test_array_with_many_copies_is_a_repeat_family_and_not_flagged(tmp_path):
     unit = seq(300)
     original = {"I": seq(20000) + seq(300) * 3 + seq(5000)}
     delivered = {"I": original["I"] + seq(3000) + unit * 25 + seq(3000)}
     plan = {"I": parts(("reference", "I", len(original["I"])), ("telomere_walker", "I:3p", len(delivered["I"]) - len(original["I"])))}
     summary, _ = run(tmp_path, original, delivered, plan)
     assert summary["count"] == 0
+
+
+def test_two_new_copies_of_one_input_sequence_are_both_introduced(tmp_path):
+    block = seq(5000)
+    original = {"I": seq(12000) + block + seq(20000)}
+    fill = seq(2000) + block + seq(3000) + reverse_complement(block) + seq(2000)
+    delivered = {"I": original["I"] + fill}
+    plan = {"I": parts(("reference", "I", len(original["I"])), ("hifi_gap_patch", "gap_3", len(fill)))}
+    summary, document = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 2
+    assert summary["bp"] == pytest.approx(10000, abs=1500)
+    assert {seg["relations"][0] for seg in document["segments"]} == {"direct_same_record", "inverted_same_record"}

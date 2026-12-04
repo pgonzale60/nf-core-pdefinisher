@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Report sequence that curation edits duplicated in a delivered assembly (report only).
 
-The delivered sequence is compared with the input assembly. For every delivered position the copy number in
-the delivery (the position itself plus its delivered self-alignment partners, direct or inverted, on the same
-or another record) is compared with the copy number of the input position it came from (its self-alignment
-partners in the input, projected onto the delivery through a whole-genome alignment). Runs where the delivery holds more copies than the input are copy-number gains. Repeats
-present at equal copy number in the input, high-copy families, telomere tracts and rDNA cassette fills are not
-reported as introduced duplications. Each gain is attributed to the assembly-plan part that supplies it and classified: `edit_seam` when a copy spans or
-abuts a join (plan part boundary, read fill, patch, closure slice or finish-scaffold component junction), otherwise
-`assembler_supported`, where both copies lie inside one assembled piece. Without an assembly plan nothing can be
-shown to be assembler supported, so every gain is an edit seam. Only edit seams are reported as introduced
-duplications.
+Only the sequence around joins is audited, so the cost does not grow with genome repetitiveness. Windows are cut
+from the delivery around every join (assembly-plan part boundary or finish-scaffold component junction, +/-
+`seam_window_bp`) and around every inserted non-graph part (read fills, HiFi patches). The windows, tiled to
+`tile_bp`, are mapped to the delivery and to the input assembly; the tile's own placement in the delivery is
+dropped. For each delivered position the number of delivered copies (direct or inverted, on the same record or
+another) is compared with the number of input copies. Runs of at least `min_bp` where the delivery holds more
+copies and that touch a join (within `seam_margin_bp`) or lie in an inserted part are reported as introduced
+duplications, attributed to the assembly-plan part that supplies them. Repeats at equal copy number in the input,
+repeat families, telomere tracts and rDNA cassette fills are not reported. Gains wholly inside one
+assembled piece away from any join are not audited, and a delivery without an assembly plan has no known joins.
 """
 
 import argparse
@@ -28,9 +28,11 @@ from final_assessment import terminal_repeats  # noqa: E402
 from package_reviewed_assembly import read_fasta, sha256  # noqa: E402
 
 SETTINGS = ("min_bp", "min_alignment_bp", "min_identity", "preset", "merge_gap_bp", "repeat_family_copies",
-            "max_secondary", "telomere_fraction", "tandem_span_bp", "seam_margin_bp")
+            "max_secondary", "secondary_ratio", "telomere_fraction", "seam_margin_bp",
+            "seam_window_bp", "tile_bp", "max_insert_bp")
+GRAPH_SOURCES = ("reference", "primary", "raw", "finish")
 TSV_FIELDS = ("record", "start", "end", "length", "role", "delivery_copies", "input_copies", "relation",
-              "partners", "edit", "edit_fraction", "edit_id", "class")
+              "partners", "edit", "edit_fraction", "edit_id")
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
 
 
@@ -42,57 +44,48 @@ def load_settings(path):
     return settings
 
 
-def align(target, query, paf, settings, threads, self_mode):
-    """Chains with CIGAR; self mode skips the diagonal and reports both directions of every pair."""
+def align(target, query, paf, settings, threads):
+    """Base-level secondary alignments of the query tiles to the target assembly."""
     command = ["minimap2", "-c", "-x", settings["preset"], "-t", str(threads), "-N", str(settings["max_secondary"]),
-               "-DP" if self_mode else "-P", target, query]
+               "-p", str(settings["secondary_ratio"]), "--secondary=yes", target, query]
     with paf.open("w") as handle:
         subprocess.run(command, stdout=handle, stderr=subprocess.DEVNULL, check=True)
 
 
 def read_paf(path, settings):
-    """Yield (query, qstart, qend, strand, target, tstart, tend, cigar) for alignments passing length and identity."""
+    """Yield (query, qstart, qend, strand, target, tstart, tend) for alignments passing length and identity."""
     with path.open() as handle:
         for line in handle:
             row = line.rstrip("\n").split("\t")
             block = int(row[10])
             if block >= settings["min_alignment_bp"] and int(row[9]) >= settings["min_identity"] * block:
-                cigar = next((tag[5:] for tag in row[12:] if tag.startswith("cg:Z:")), "")
-                yield row[0], int(row[2]), int(row[3]), row[4], row[5], int(row[7]), int(row[8]), cigar
+                yield row[0], int(row[2]), int(row[3]), row[4], row[5], int(row[7]), int(row[8])
 
 
-def read_self_paf(path, settings):
-    """Self-alignments minus out-of-register tandem hits: a same-strand hit that overlaps itself by 80% or more is
-    a shifted diagonal (tandem repeat register or telomere tract), not a second copy."""
-    for row in read_paf(path, settings):
-        query, qs, qe, strand, target, ts, te, _ = row
-        if query == target and strand == "+" and min(qe, te) - max(qs, ts) >= 0.8 * (qe - qs):
-            continue
-        yield row
+def merge_windows(windows, gap=0):
+    merged = []
+    for start, end in sorted(windows):
+        if merged and start - merged[-1][1] <= gap:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return merged
 
 
-def aligned_blocks(qstart, qend, strand, tstart, cigar):
-    """Aligned (tstart, tend, qstart, qend) blocks of a chain; query coordinates are forward on the query."""
-    blocks, t = [], tstart
-    q = qstart if strand == "+" else qend
-    for count, op in re.findall(r"(\d+)([MID=XN])", cigar):
-        n = int(count)
-        if op in "M=X":
-            blocks.append((t, t + n, q, q + n) if strand == "+" else (t, t + n, q - n, q))
-        if op in "M=XD":
-            t += n
-        if op in "M=XI":
-            q += n if strand == "+" else -n
-    return blocks
-
-
-def project(chains, record, start, end):
-    """Delivered (record, start, end) intervals that the input interval [start, end) aligns to."""
-    for query, strand, blocks in chains.get(record, ()):
-        for t0, t1, q0, q1 in blocks:
-            a, b = max(start, t0), min(end, t1)
-            if a < b:
-                yield (query, q0 + a - t0, q0 + b - t0) if strand == "+" else (query, q1 - (b - t0), q1 - (a - t0))
+def write_tiles(sequences, windows, tile_bp, path):
+    """Write window tiles named <record>|<start>; a short last tile joins the previous one. Returns bp written."""
+    total = 0
+    with path.open("w") as handle:
+        for record, spans in windows.items():
+            for start, end in spans:
+                cuts = list(range(start, end, tile_bp)) or [start]
+                if len(cuts) > 1 and end - cuts[-1] < tile_bp // 2:
+                    cuts.pop()
+                for number, cut in enumerate(cuts):
+                    stop = end if number == len(cuts) - 1 else cuts[number + 1]
+                    handle.write(f">{record}|{cut}\n{sequences[record][cut:stop]}\n")
+                    total += stop - cut
+    return total
 
 
 def gain_runs(events, lengths, family_copies):
@@ -104,8 +97,8 @@ def gain_runs(events, lengths, family_copies):
         run = None
         for pos, d_del, d_in in items + [(lengths[record], 0, 0)]:
             if pos > position:
-                copies_del, copies_in = 1 + delivered, 1 + inputs
-                if copies_del > copies_in and copies_in < family_copies:
+                copies_del, copies_in = 1 + delivered, max(1, inputs)
+                if copies_in < copies_del < family_copies:
                     if run and run[1] == position and run[3:] == [copies_del, copies_in]:
                         run[1] = pos
                     else:
@@ -156,6 +149,11 @@ class Plan:
         objects = (document or {}).get("objects", {})
         self.layout = {name: obj["parts"] for name, obj in objects.items()}
         self.parts = {name: [part for part in parts if "gap" not in part] for name, parts in self.layout.items()}
+
+    def inserted(self, record):
+        """Spans of parts that carry non-graph sequence (read fills, HiFi patches); rDNA cassettes are skipped."""
+        return [(part["start"], part["end"]) for part in self.parts.get(record, ())
+                if part["source"] not in GRAPH_SOURCES and part["source"] != "rdna_cassette"]
 
     def seams(self, record, components):
         """Delivered positions where independent sequence is joined: plan part boundaries that are not a
@@ -220,28 +218,38 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
     plan = Plan(json.loads(plan_path.read_text()) if plan_path and plan_path.is_file() else None)
     proposals = edit_ids(json.loads(edit_plan_path.read_text()) if edit_plan_path and edit_plan_path.is_file() else None)
     order = {name: number for number, name in enumerate(sequences)}
+    components = finish_components(finish_agp) if finish_agp else {}
+    window, margin = settings["seam_window_bp"], settings["seam_margin_bp"]
+    seams = {name: plan.seams(name, components) for name in sequences}
+    inserted = {name: plan.inserted(name) for name in sequences}
+    windows = {}
+    for name in sequences:
+        spans = [(pos - window, pos + window) for pos in seams[name]]
+        spans += [(start - margin, end + margin) if end - start <= settings["max_insert_bp"]
+                  else (start - window, start + window) for start, end in inserted[name]]
+        spans += [(end - window, end + window) for start, end in inserted[name] if end - start > settings["max_insert_bp"]]
+        if spans:
+            windows[name] = [(max(0, a), min(lengths[name], b)) for a, b in merge_windows(spans)]
+    events, by_record = defaultdict(list), defaultdict(list)
     with tempfile.TemporaryDirectory(dir=outdir) as work:
-        self_paf, input_self, input_map = (Path(work) / name for name in ("self.paf", "input_self.paf", "input.paf"))
-        align(delivery, delivery, self_paf, settings, threads, True)
-        align(input_fasta, input_fasta, input_self, settings, threads, True)
-        align(input_fasta, delivery, input_map, settings, threads, False)
-        pairs = list(read_self_paf(self_paf, settings))
-        events = defaultdict(list)
-        for query, qs, qe, *_ in pairs:
-            events[query] += [(qs, 1, 0), (qe, -1, 0)]
-        chains = defaultdict(list)
-        for query, qs, qe, strand, target, ts, _, cigar in read_paf(input_map, settings):
-            chains[target].append((query, strand, aligned_blocks(qs, qe, strand, ts, cigar)))
-        for record, start, end, *_ in read_self_paf(input_self, settings):
-            for query, a, b in project(chains, record, start, end):
-                events[query] += [(a, 0, 1), (b, 0, -1)]
+        tiles, to_delivery, to_input = (Path(work) / name for name in ("tiles.fa", "delivery.paf", "input.paf"))
+        audited_bp = write_tiles(sequences, windows, settings["tile_bp"], tiles)
+        if audited_bp:
+            align(delivery, tiles, to_delivery, settings, threads)
+            align(input_fasta, tiles, to_input, settings, threads)
+            for tile, qs, qe, strand, target, ts, te in read_paf(to_delivery, settings):
+                record, offset = tile.rsplit("|", 1)
+                qs, qe = qs + int(offset), qe + int(offset)
+                if target == record and strand == "+" and min(qe, te) - max(qs, ts) >= 0.8 * (qe - qs):
+                    continue  # the tile's own placement, or a shifted tandem register
+                events[record] += [(qs, 1, 0), (qe, -1, 0)]
+                by_record[record].append((qs, qe, strand, target, ts, te))
+            for tile, qs, qe, *_ in read_paf(to_input, settings):
+                record, offset = tile.rsplit("|", 1)
+                events[record] += [(qs + int(offset), 0, 1), (qe + int(offset), 0, -1)]
     runs = merge_runs(gain_runs(events, lengths, settings["repeat_family_copies"]), settings["merge_gap_bp"])
 
     tracts = telomere_tracts(sequences, chromosomes, motif)
-    by_record = defaultdict(list)
-    for query, qs, qe, strand, target, ts, te, _ in pairs:
-        by_record[query].append((qs, qe, strand, target, ts, te))
-
     def edit_fraction(record, start, end):
         return plan.edited_bp(record, start, end) / (end - start)
 
@@ -254,6 +262,9 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
         if end - start < settings["min_bp"] or is_telomeric(sequences[record][start:end], motif, settings["telomere_fraction"]):
             continue
         run = {**run, "start": start, "end": end, "length": end - start}
+        if not (any(start - margin <= pos <= end + margin for pos in seams[record])
+                or any(a < end and b > start for a, b in inserted[record])):
+            continue
         need = min(settings["min_alignment_bp"], run["length"] // 2)
         partners = []
         for ps, pe, strand, other, os_, oe in by_record[record]:
@@ -268,23 +279,35 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
                for r, s_, e_ in [(record, start, end)] + [(p["record"], p["start"], p["end"]) for p in partners]):
             excluded.append({**run, "reason": "rdna_cassette_array"})
             continue
-        near = [p for p in partners if p["relation"] == "direct_same_record"
-                and abs(p["start"] - start) <= settings["tandem_span_bp"]]
-        if run["delivery_copies"] >= settings["repeat_family_copies"] and 2 * len(near) >= len(partners):
-            excluded.append({**run, "reason": "tandem_array"})
-            continue
         run["edit_fraction"] = round(edit_fraction(record, start, end), 4)
         segments.append(run)
 
     def rank(seg):
         return (seg["edit_fraction"] >= 0.5, order.get(seg["record"], -1), seg["start"])
 
+    # Copies that align to each other form a group. A group holds copies_in input copies and copies_del delivered
+    # ones, so its gain is the difference: the edited, later copies are the introduced ones and the rest were retained.
+    parent = list(range(len(segments)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, seg in enumerate(segments):
+        for j, other in enumerate(segments):
+            if i != j and any(p["record"] == other["record"] and min(p["end"], other["end"]) - max(p["start"], other["start"])
+                              >= 0.5 * min(p["end"] - p["start"], other["length"]) for p in seg["partners"]):
+                parent[find(i)] = find(j)
+    groups = defaultdict(list)
+    for i, seg in enumerate(segments):
+        groups[find(i)].append(seg)
+    for members in groups.values():
+        gain = max(seg["delivery_copies"] - seg["input_copies"] for seg in members)
+        for number, seg in enumerate(sorted(members, key=rank, reverse=True)):
+            seg["role"] = "introduced" if number < gain else "retained_copy"
     for seg in segments:
-        # A copy is the introduced one when no flagged partner copy outranks it (edited first, then later on the record).
-        rivals = [rank(other) for other in segments if other is not seg and any(
-            p["record"] == other["record"] and min(p["end"], other["end"]) - max(p["start"], other["start"])
-            >= 0.5 * min(p["end"] - p["start"], other["length"]) for p in seg["partners"])]
-        seg["role"] = "introduced" if all(rank(seg) >= rival for rival in rivals) else "retained_copy"
         overlapping = plan.overlaps(seg["record"], seg["start"], seg["end"])
         top = next(((part, bp) for part, bp in overlapping if part["source"] != "reference"), None) \
             or (overlapping[0] if overlapping else None)
@@ -292,29 +315,13 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
         seg["edit_id"] = proposals.get(top[0]["record"], "") if top else ""
         seg["relations"] = sorted({p["relation"] for p in seg["partners"]})
 
-    # A gain is an edit seam when either copy of its pair spans or abuts a join; otherwise both copies lie inside
-    # sequence the assembler produced as one piece and the input collapsed a repeat the graph supports.
-    components = finish_components(finish_agp) if finish_agp else {}
-    margin = settings["seam_margin_bp"]
-    for seg in segments:
-        seg["seam"] = not plan.layout or any(seg["start"] - margin <= pos <= seg["end"] + margin
-                          for pos in plan.seams(seg["record"], components))
-    for seg in segments:
-        mates = [other for other in segments if other is not seg and any(
-            p["record"] == other["record"] and min(p["end"], other["end"]) - max(p["start"], other["start"])
-            >= 0.5 * min(p["end"] - p["start"], other["length"]) for p in seg["partners"])]
-        seg["class"] = "edit_seam" if seg["seam"] or any(other["seam"] for other in mates) else "assembler_supported"
-
-    def tally(items):
-        per_edit = defaultdict(lambda: {"count": 0, "bp": 0})
-        for seg in items:
-            per_edit[seg["edit"]]["count"] += 1
-            per_edit[seg["edit"]]["bp"] += seg["length"]
-        return {"count": len(items), "bp": sum(seg["length"] for seg in items), "per_edit": dict(sorted(per_edit.items()))}
-
     introduced = [seg for seg in segments if seg["role"] == "introduced"]
-    summary = tally([seg for seg in introduced if seg["class"] == "edit_seam"])
-    summary["assembler_supported"] = tally([seg for seg in introduced if seg["class"] == "assembler_supported"])
+    per_edit = defaultdict(lambda: {"count": 0, "bp": 0})
+    for seg in introduced:
+        per_edit[seg["edit"]]["count"] += 1
+        per_edit[seg["edit"]]["bp"] += seg["length"]
+    summary = {"count": len(introduced), "bp": sum(seg["length"] for seg in introduced),
+               "per_edit": dict(sorted(per_edit.items()))}
     document = {
         "version": 1,
         "coordinate_system": "zero-based half-open on the delivered nuclear FASTA",
@@ -322,6 +329,8 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
         "input_sha256": sha256(input_fasta),
         "delivery_sha256": sha256(delivery),
         "plan_available": bool(plan.parts),
+        "audited_windows": sum(len(spans) for spans in windows.values()),
+        "audited_bp": audited_bp,
         "summary": summary,
         "segments": segments,
         "excluded": excluded,
@@ -334,7 +343,7 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
             partners = ";".join(f"{p['record']}:{p['start']}-{p['end']}" for p in seg["partners"][:10])
             writer.writerow([seg["record"], seg["start"], seg["end"], seg["length"], seg["role"],
                              seg["delivery_copies"], seg["input_copies"], ",".join(seg["relations"]), partners,
-                             seg["edit"], seg["edit_fraction"], seg["edit_id"], seg["class"]])
+                             seg["edit"], seg["edit_fraction"], seg["edit_id"]])
     return summary
 
 
