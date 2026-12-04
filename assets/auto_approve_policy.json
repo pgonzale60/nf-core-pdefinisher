@@ -24,7 +24,7 @@
         "max_shared_kmer_fraction": 0.2
     },
     "duplication_audit": {
-        "_comment": "Report-only audit of copy-number gains in the delivered nuclear assembly relative to the input. A run of at least min_bp whose delivered copy number (self-alignments, direct or inverted) exceeds its input copy number is flagged and attributed to the plan part that supplies it. Input runs at or above repeat_family_copies, terminal telomere tracts, telomere-motif runs, tandem arrays (at least repeat_family_copies delivered copies, mostly direct hits within tandem_span_bp) and rDNA cassette fills are not flagged.",
+        "_comment": "Report-only audit of copy-number gains in the delivered nuclear assembly relative to the input. A run of at least min_bp whose delivered copy number (self-alignments, direct or inverted) exceeds its input copy number is flagged, attributed to the plan part that supplies it, and classed edit_seam when a copy lies within seam_margin_bp of a join (plan part boundary or finish-scaffold component junction) or assembler_supported otherwise; only edit_seam gains count as introduced. Input runs at or above repeat_family_copies, terminal telomere tracts, telomere-motif runs, tandem arrays (at least repeat_family_copies delivered copies, mostly direct hits within tandem_span_bp) and rDNA cassette fills are not flagged.",
         "min_bp": 2000,
         "min_alignment_bp": 1000,
         "min_identity": 0.9,
@@ -33,6 +33,7 @@
         "repeat_family_copies": 6,
         "max_secondary": 50,
         "telomere_fraction": 0.5,
-        "tandem_span_bp": 100000
+        "tandem_span_bp": 100000,
+        "seam_margin_bp": 1000
     }
 }

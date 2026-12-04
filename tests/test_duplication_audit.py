@@ -131,16 +131,48 @@ def test_third_copy_of_an_input_duplicate_is_flagged(tmp_path):
     assert list(summary["per_edit"]) == ["hifi_gap_patch:gap_7"]
 
 
-def test_inverted_pair_inside_one_edit_counts_once(tmp_path):
+def agp(path, scaffold, *lengths):
+    rows, offset = [], 0
+    for number, length in enumerate(lengths, 1):
+        rows.append(f"{scaffold}\t{offset + 1}\t{offset + length}\t{number}\tW\tutg{number}\t1\t{length}\t+")
+        offset += length
+    path.write_text("\n".join(rows) + "\n")
+    return path
+
+
+def finish_case(tmp_path, *component_lengths):
     arm = seq(7000)
     original = {"I": seq(25000)}
     fill = seq(1500) + arm + seq(3000) + reverse_complement(arm) + seq(1500)
     delivered = {"I": original["I"] + fill}
     plan = {"I": parts(("reference", "I", 25000), ("finish", "SUPER_2", len(fill)))}
-    summary, document = run(tmp_path, original, delivered, plan)
+    source = fasta(tmp_path / "input.fa", original)
+    delivery = fasta(tmp_path / "delivery.fa", delivered)
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps({"objects": {"I": {"parts": plan["I"]}}}))
+    out = tmp_path / "out"
+    out.mkdir()
+    components = agp(tmp_path / "scaffolds.agp", "SUPER_2", *component_lengths)
+    summary = audit(source, delivery, plan_path, None, {"I"}, MOTIF, SETTINGS, 2, out, components)
+    return summary, json.loads((out / "duplication_audit.json").read_text())
+
+
+def test_inverted_pair_through_a_component_junction_is_an_edit_seam_and_counts_once(tmp_path):
+    # The finish scaffold joins two unitigs in the middle of the first inverted copy.
+    summary, document = finish_case(tmp_path, 5000, 15000)
     assert summary["count"] == 1
     assert summary["bp"] == pytest.approx(7000, abs=300)
+    assert summary["assembler_supported"]["count"] == 0
     assert sorted(seg["role"] for seg in document["segments"]) == ["introduced", "retained_copy"]
+    assert {seg["class"] for seg in document["segments"]} == {"edit_seam"}
+
+
+def test_inverted_repeat_inside_one_unitig_is_assembler_supported_and_not_counted(tmp_path):
+    summary, document = finish_case(tmp_path, 1500 + 7000 + 3000 + 7000 + 1500)
+    assert summary["count"] == 0 and summary["bp"] == 0
+    assert summary["assembler_supported"]["count"] == 1
+    assert summary["assembler_supported"]["per_edit"]["finish:SUPER_2"]["bp"] == pytest.approx(7000, abs=300)
+    assert {seg["class"] for seg in document["segments"]} == {"assembler_supported"}
 
 
 def test_dispersed_tandem_array_with_many_copies_is_not_flagged(tmp_path):

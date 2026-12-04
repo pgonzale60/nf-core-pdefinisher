@@ -287,7 +287,8 @@ def test_single_pass_delivery_replays_from_its_generated_documents(tmp_path):
     assert delivered["II"] == dict(read_fasta(tmp_path / "curated.fa"))["II"]
     assessment = json.loads((evidence / "final_assembly_assessment.json").read_text())
     assert assessment["end_caps_complete"] is False
-    assert assessment["introduced_duplications"] == {"count": 0, "bp": 0, "per_edit": {}}
+    assert assessment["introduced_duplications"] == {
+        "count": 0, "bp": 0, "per_edit": {}, "assembler_supported": {"count": 0, "bp": 0, "per_edit": {}}}
     assert json.loads((evidence / "duplication_audit.json").read_text())["summary"]["count"] == 0
 
     replay = handoff(tmp_path / "replay", "--recipe", evidence / "auto_recipe.json",

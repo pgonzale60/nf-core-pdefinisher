@@ -6,7 +6,11 @@ the delivery (the position itself plus its delivered self-alignment partners, di
 or another record) is compared with the copy number of the input position it came from (its self-alignment
 partners in the input, projected onto the delivery through a whole-genome alignment). Runs where the delivery holds more copies than the input are copy-number gains. Repeats
 present at equal copy number in the input, high-copy families, telomere tracts and rDNA cassette fills are not
-reported as introduced duplications. Each gain is attributed to the assembly-plan part that supplies it.
+reported as introduced duplications. Each gain is attributed to the assembly-plan part that supplies it and classified: `edit_seam` when a copy spans or
+abuts a join (plan part boundary, read fill, patch, closure slice or finish-scaffold component junction), otherwise
+`assembler_supported`, where both copies lie inside one assembled piece. Without an assembly plan nothing can be
+shown to be assembler supported, so every gain is an edit seam. Only edit seams are reported as introduced
+duplications.
 """
 
 import argparse
@@ -24,9 +28,9 @@ from final_assessment import terminal_repeats  # noqa: E402
 from package_reviewed_assembly import read_fasta, sha256  # noqa: E402
 
 SETTINGS = ("min_bp", "min_alignment_bp", "min_identity", "preset", "merge_gap_bp", "repeat_family_copies",
-            "max_secondary", "telomere_fraction", "tandem_span_bp")
+            "max_secondary", "telomere_fraction", "tandem_span_bp", "seam_margin_bp")
 TSV_FIELDS = ("record", "start", "end", "length", "role", "delivery_copies", "input_copies", "relation",
-              "partners", "edit", "edit_fraction", "edit_id")
+              "partners", "edit", "edit_fraction", "edit_id", "class")
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
 
 
@@ -149,8 +153,28 @@ class Plan:
     """Delivered coordinates annotated with the plan part that supplies them."""
 
     def __init__(self, document):
-        self.parts = {name: [part for part in obj["parts"] if "gap" not in part]
-                      for name, obj in (document or {}).get("objects", {}).items()}
+        objects = (document or {}).get("objects", {})
+        self.layout = {name: obj["parts"] for name, obj in objects.items()}
+        self.parts = {name: [part for part in parts if "gap" not in part] for name, parts in self.layout.items()}
+
+    def seams(self, record, components):
+        """Delivered positions where independent sequence is joined: plan part boundaries that are not a
+        continuous slice of one source, and junctions between components of a finish scaffold."""
+        found, previous = set(), None
+        for part in self.layout.get(record, ()):
+            if previous is not None and not (
+                    "gap" not in part and "gap" not in previous
+                    and (part["source"], part["record"], part["strand"]) == (previous["source"], previous["record"], previous["strand"])
+                    and part["source_start"] == previous["source_end"]):
+                found.add(part["start"])
+            previous = part
+            if "gap" not in part and part["source"] == "finish" and part["record"] in components:
+                length, junctions = components[part["record"]]
+                for junction in junctions:
+                    oriented = junction if part["strand"] == "+" else length - junction
+                    if part["source_start"] < oriented < part["source_end"]:
+                        found.add(part["start"] + oriented - part["source_start"])
+        return sorted(found)
 
     @staticmethod
     def label(part):
@@ -177,7 +201,19 @@ def edit_ids(edit_plan):
     return found
 
 
-def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, settings, threads, outdir):
+def finish_components(path):
+    """Scaffold length and internal component junction positions (zero-based) from a finish-scaffold AGP."""
+    rows = defaultdict(list)
+    for line in path.read_text().splitlines():
+        if line and not line.startswith("#"):
+            columns = line.split("\t")
+            rows[columns[0]].append((int(columns[1]) - 1, int(columns[2])))
+    return {name: (max(end for _, end in spans), sorted(start for start, _ in spans if start > 0))
+            for name, spans in rows.items()}
+
+
+def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, settings, threads, outdir,
+          finish_agp=None):
     """Write duplication_audit.json and .tsv into outdir; return the summary placed in the final assessment."""
     sequences = dict(read_fasta(delivery))
     lengths = {name: len(seq) for name, seq in sequences.items()}
@@ -256,16 +292,29 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
         seg["edit_id"] = proposals.get(top[0]["record"], "") if top else ""
         seg["relations"] = sorted({p["relation"] for p in seg["partners"]})
 
+    # A gain is an edit seam when either copy of its pair spans or abuts a join; otherwise both copies lie inside
+    # sequence the assembler produced as one piece and the input collapsed a repeat the graph supports.
+    components = finish_components(finish_agp) if finish_agp else {}
+    margin = settings["seam_margin_bp"]
+    for seg in segments:
+        seg["seam"] = not plan.layout or any(seg["start"] - margin <= pos <= seg["end"] + margin
+                          for pos in plan.seams(seg["record"], components))
+    for seg in segments:
+        mates = [other for other in segments if other is not seg and any(
+            p["record"] == other["record"] and min(p["end"], other["end"]) - max(p["start"], other["start"])
+            >= 0.5 * min(p["end"] - p["start"], other["length"]) for p in seg["partners"])]
+        seg["class"] = "edit_seam" if seg["seam"] or any(other["seam"] for other in mates) else "assembler_supported"
+
+    def tally(items):
+        per_edit = defaultdict(lambda: {"count": 0, "bp": 0})
+        for seg in items:
+            per_edit[seg["edit"]]["count"] += 1
+            per_edit[seg["edit"]]["bp"] += seg["length"]
+        return {"count": len(items), "bp": sum(seg["length"] for seg in items), "per_edit": dict(sorted(per_edit.items()))}
+
     introduced = [seg for seg in segments if seg["role"] == "introduced"]
-    per_edit = defaultdict(lambda: {"count": 0, "bp": 0})
-    for seg in introduced:
-        per_edit[seg["edit"]]["count"] += 1
-        per_edit[seg["edit"]]["bp"] += seg["length"]
-    summary = {
-        "count": len(introduced),
-        "bp": sum(seg["length"] for seg in introduced),
-        "per_edit": dict(sorted(per_edit.items())),
-    }
+    summary = tally([seg for seg in introduced if seg["class"] == "edit_seam"])
+    summary["assembler_supported"] = tally([seg for seg in introduced if seg["class"] == "assembler_supported"])
     document = {
         "version": 1,
         "coordinate_system": "zero-based half-open on the delivered nuclear FASTA",
@@ -285,7 +334,7 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
             partners = ";".join(f"{p['record']}:{p['start']}-{p['end']}" for p in seg["partners"][:10])
             writer.writerow([seg["record"], seg["start"], seg["end"], seg["length"], seg["role"],
                              seg["delivery_copies"], seg["input_copies"], ",".join(seg["relations"]), partners,
-                             seg["edit"], seg["edit_fraction"], seg["edit_id"]])
+                             seg["edit"], seg["edit_fraction"], seg["edit_id"], seg["class"]])
     return summary
 
 
@@ -295,6 +344,7 @@ def main():
     parser.add_argument("--delivery", type=Path, required=True, help="Delivered nuclear FASTA")
     parser.add_argument("--plan", type=Path, help="assembly_plan.json beside the delivery")
     parser.add_argument("--edit-plan", type=Path, help="evidence/curation_edit_plan.json")
+    parser.add_argument("--finish-agp", type=Path, help="graph/scaffolds.agp, for component junctions inside finish scaffolds")
     parser.add_argument("--chromosomes", required=True)
     parser.add_argument("--telomere", default="TTAGGC")
     parser.add_argument("--policy", type=Path, required=True)
@@ -305,7 +355,7 @@ def main():
         parser.error("Supply a DNA telomere motif")
     args.outdir.mkdir(parents=True, exist_ok=True)
     summary = audit(args.input, args.delivery, args.plan, args.edit_plan, set(args.chromosomes.split(",")),
-                    args.telomere.upper(), load_settings(args.policy), args.threads, args.outdir)
+                    args.telomere.upper(), load_settings(args.policy), args.threads, args.outdir, args.finish_agp)
     print(json.dumps(summary, indent=2))
 
 

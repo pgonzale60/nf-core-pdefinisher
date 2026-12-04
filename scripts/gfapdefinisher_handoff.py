@@ -614,7 +614,8 @@ def run_finishing(args, out):
         if mode != "discovery":
             duplications = audit_duplications(
                 args.curated, delivered_fasta(delivery), delivery / "assembly_plan.json", edit_plan_path, chromosomes,
-                args.telomere.upper(), load_audit_settings(args.audit_policy), args.threads, evidence)
+                args.telomere.upper(), load_audit_settings(args.audit_policy), args.threads, evidence,
+                finish_agp if finish_agp.is_file() else None)
             assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence, duplications)
         inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=recipe,
                       tiara=args.tiara, barrnap=args.barrnap, ont_paf=args.ont_paf, raw_ont_paf=raw_ont_paf,
