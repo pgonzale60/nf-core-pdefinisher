@@ -552,7 +552,7 @@ def run_finishing(args, out):
         if auto is not None and args.bam_evidence:
             assembly, plan, fallbacks = apply_read_fallbacks(
                 args.curated, assembly, plan, args.bam_evidence, args.walker_extensions, args.rdna_cassettes,
-                edit_plan["graph_closure_approvals"], chromosomes, args.telomere.upper(), policy, work, evidence)
+                edit_plan["graph_closure_approvals"], chromosomes, args.telomere.upper(), policy, work, evidence, args.threads)
             auto["decisions"] += [{"item": "read_fallback", "id": fill["id"], "decision": fill["status"],
                                    "reason": fill["reason"]} for fill in fallbacks]
         if patches or fallbacks or (reviewed and base != reviewed):

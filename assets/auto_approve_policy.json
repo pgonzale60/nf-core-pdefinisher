@@ -16,15 +16,17 @@
         "line_width": 60
     },
     "fallback": {
-        "_comment": "Read-based fills for ends and rDNA gaps the graph left open. guard_bp of retained sequence must still match the reference; flank_bp locates internal gaps; a fill is withheld when at least max_shared_kmer_fraction of its non-telomeric k-mers already occur within neighbourhood_bp or in graph-sourced sequence on the same record.",
+        "_comment": "Read-based fills for ends and rDNA gaps the graph left open. guard_bp of retained sequence must still match the reference; flank_bp locates internal gaps; a fill is withheld when at least max_shared_kmer_fraction of its non-telomeric k-mers already occur within neighbourhood_bp or in graph-sourced sequence on the same record. An applied fill that carries placed_record_fraction of an unplaced record at placed_record_identity places it: the record is removed from the delivery.",
         "guard_bp": 1000,
         "flank_bp": 500,
         "kmer": 31,
         "neighbourhood_bp": 100000,
-        "max_shared_kmer_fraction": 0.2
+        "max_shared_kmer_fraction": 0.2,
+        "placed_record_fraction": 0.95,
+        "placed_record_identity": 0.95
     },
     "duplication_audit": {
-        "_comment": "Report-only audit of copy-number gains next to edits. Windows of seam_window_bp around every join (plan part boundary or finish-scaffold component junction) and every inserted non-graph part up to max_insert_bp are tiled to tile_bp and mapped to the delivery and the input. A run of at least min_bp whose delivered copy number (direct or inverted) exceeds its input copy number and that lies within seam_margin_bp of a join or inside an inserted part is an introduced duplication, attributed to the plan part that supplies it. Positions with at least repeat_family_copies input or delivered copies (repeat families, satellites), terminal telomere tracts, telomere-motif runs and rDNA cassette fills are not flagged. Gains inside one assembled piece away from joins are not audited",
+        "_comment": "Report-only audit of copy-number gains next to edits. Windows of seam_window_bp around every join (plan part boundary or finish-scaffold component junction) and the whole span of every inserted non-graph part are tiled to tile_bp and mapped to the delivery and the input. A run of at least min_bp whose delivered copy number (direct or inverted) exceeds its input copy number and that lies within seam_margin_bp of a join or inside an inserted part is an introduced duplication, attributed to the plan part that supplies it. Positions with at least repeat_family_copies input or delivered copies (repeat families, satellites), terminal telomere tracts, telomere-motif runs and rDNA cassette fills are not flagged. Gains inside one assembled piece away from joins are not audited",
         "min_bp": 2000,
         "min_alignment_bp": 1000,
         "min_identity": 0.9,
@@ -36,7 +38,6 @@
         "seam_margin_bp": 1000,
         "seam_window_bp": 20000,
         "tile_bp": 3000,
-        "max_insert_bp": 100000,
         "secondary_ratio": 0.1
     }
 }
