@@ -6,7 +6,7 @@ process TARGETEDGAPASSEMBLY {
     container 'community.wave.seqera.io/library/hifiasm_abpoa_minimap2_samtools_mindthegap_python:4e99aa7a05e907bf'
 
     input:
-    tuple val(meta), path(blueprint_json), path(bam), path(bai), path(ref_fasta), path(ref_gzi), path(policy_json)
+    tuple val(meta), path(blueprint_json), path(bam), path(bai), path(ref_fasta), path(ref_gzi), path(ref_fai), path(policy_json)
 
     output:
     tuple val(meta), path("*_gap_patches"), path("*_patches_manifest.tsv"), emit: manifest
@@ -22,7 +22,7 @@ process TARGETEDGAPASSEMBLY {
     def prefix     = task.ext.prefix ?: "${meta.id}"
     def policy_opt = policy_json ? "--policy ${policy_json}" : ''
     """
-    # Tool: pde_targeted_gap_assembly.py | Script-SHA: 6089cb8262ea1d19
+    # Tool: pde_targeted_gap_assembly.py | Script-SHA: 383f46114e97a4b2
     pde_targeted_gap_assembly.py \\
         --blueprint "${blueprint_json}" \\
         --bam "${bam}" \\

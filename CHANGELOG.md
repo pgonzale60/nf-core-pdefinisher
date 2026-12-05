@@ -27,6 +27,7 @@ First software release of nf-core/pdefinisher.
 
 ### Fixed
 
+- `TARGETEDGAPASSEMBLY` and `TELOMEREWALKER` now receive the reference `.fai` from `BGZIPFASTA`. Without it, `samtools faidx` rebuilt the indexes inside each task and rewrote `BGZIPFASTA`'s `.gzi` through the staged symlink, which changed its mtime, so both engines missed the cache on every `-resume`.
 - Workflow outputs now honour `--outdir` instead of landing in `./results` (#72).
 - Graph rows with `ont_reads` align them to the primary and raw unitig graphs in dedicated 16-CPU `MINIMAP2_ONT`/`MINIMAP2_RAW_ONT` tasks; `GFAPDEFINISHER` no longer runs whole-genome read alignment, which hit the queue run limit on large ONT datasets (#158).
 - Graph rows without a recipe or approvals (discovery mode) publish `graph_evidence/` only; they no longer emit the unedited input as `curated_assembly/<sample>.curated.*` or feed a 0.0% final assessment into `CURATIONSUMMARY` (#159).
