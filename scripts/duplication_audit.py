@@ -49,7 +49,9 @@ def align(target, query, paf, settings, threads):
     command = ["minimap2", "-c", "-x", settings["preset"], "-t", str(threads), "-N", str(settings["max_secondary"]),
                "-p", str(settings["secondary_ratio"]), "--secondary=yes", target, query]
     with paf.open("w") as handle:
-        subprocess.run(command, stdout=handle, stderr=subprocess.DEVNULL, check=True)
+        result = subprocess.run(command, stdout=handle, stderr=subprocess.PIPE, text=True)
+    if result.returncode:
+        raise RuntimeError(f"minimap2 failed ({result.returncode}): {result.stderr.strip()[-500:]}")
 
 
 def read_paf(path, settings):
