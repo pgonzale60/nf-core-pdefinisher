@@ -17,6 +17,7 @@ import auto_approve
 from package_reviewed_assembly import append_layout_slice, package, read_fasta, sha256
 from curation_edit_plan import decide, graph_proposals
 from approved_hifi_patches import apply_approved_patches, reference_layout
+from approved_gap_edits import apply_gap_edits
 from read_fallback import apply_read_fallbacks
 from duplication_audit import audit as audit_duplications, load_settings as load_audit_settings
 from final_assessment import assess_final_assembly, end_tsv_lines, read_agp
@@ -547,7 +548,16 @@ def run_finishing(args, out):
             args.curated, base, plan, args.bam_evidence, args.gap_patches, patch_path,
             work, evidence, blocked=superseded,
         )
-        # The graph and approved patches come first; reads fill only what they left untouched.
+        # Card edits that need no new sequence follow the approved patches, and reads fill only what is left untouched.
+        gap_edits = []
+        if auto is not None and args.bam_evidence:
+            card_blocked = {p["evidence"]["card_id"] for p in edit_plan["proposals"]
+                            if p["source"] == "bam" and p["decision"] == "superseded" and p["evidence"].get("card_id")}
+            assembly, plan, gap_edits = apply_gap_edits(args.curated, assembly, plan, args.bam_evidence, policy,
+                                                        card_blocked, work, evidence)
+            auto["decisions"] += [{"item": "gap_edit", "id": edit["id"],
+                                   "decision": "approved" if edit["status"] == "applied" else "withheld",
+                                   "reason": edit["reason"]} for edit in gap_edits]
         fallbacks = []
         if auto is not None and args.bam_evidence:
             assembly, plan, fallbacks = apply_read_fallbacks(
@@ -555,14 +565,22 @@ def run_finishing(args, out):
                 edit_plan["graph_closure_approvals"], chromosomes, args.telomere.upper(), policy, work, evidence, args.threads)
             auto["decisions"] += [{"item": "read_fallback", "id": fill["id"], "decision": fill["status"],
                                    "reason": fill["reason"]} for fill in fallbacks]
-        if patches or fallbacks or (reviewed and base != reviewed):
+        if patches or gap_edits or fallbacks or (reviewed and base != reviewed):
             edit_plan["delivery_sha256"] = sha256(assembly)
             edit_plan["hifi_gap_patches"] = patches
+            if gap_edits:
+                edit_plan["gap_edits"] = gap_edits
             if fallbacks:
                 edit_plan["read_fallbacks"] = fallbacks
             by_fill = {fill["id"]: fill for fill in fallbacks}
             by_gap = {patch["gap_id"]: patch for patch in patches}
+            by_card = {edit["id"]: edit for edit in gap_edits}
             for proposal in edit_plan["proposals"]:
+                edit = by_card.get(proposal["evidence"].get("card_id")) if proposal["source"] == "bam" else None
+                if edit and proposal["decision"] != "superseded" and proposal["kind"] in (edit["card_action"], edit["action"]):
+                    proposal["decision"] = "accepted" if edit["status"] == "applied" else "withheld"
+                    proposal["reason"] = edit["reason"]
+                    continue
                 if fill := by_fill.get(proposal["id"]):
                     proposal["decision"] = "accepted" if fill["status"] == "applied" else fill["status"]
                     proposal["reason"] = fill["reason"]
@@ -591,6 +609,7 @@ def run_finishing(args, out):
             auto.update(closures_accepted=sum(row["status"] == "accepted" for row in outcomes),
                         closures_withheld=sum(row["status"] != "accepted" for row in outcomes),
                         patches_applied=sum(patch["status"] == "applied" for patch in patches),
+                        gap_edits_applied=sum(edit["status"] == "applied" for edit in gap_edits),
                         read_fallbacks_applied=sum(fill["status"] == "applied" for fill in fallbacks))
         if args.bam_evidence:
             read_evidence = evidence / "bam_resolvers"

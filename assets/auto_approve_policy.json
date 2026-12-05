@@ -31,6 +31,20 @@
         "trim_edge_bp": 500,
         "trim_max_arm_tip_bp": 5000
     },
+    "gap_edits": {
+        "_comment": "Internal gap edits from the curation cards, placed by unique flank sequence in the delivery and withheld when a graph closure, finish scaffold or patch changed the region. Switch a class off to leave its gaps open. flank_bp of reference sequence on each side (at least min_flank_bp, stopping at the next gap) must occur with the edited span exactly once in the delivery. An excise-overlap artifact is applied only when at least overlap_min_kmer_fraction of the 31-mers it cuts on one side survive within overlap_slack_bp beyond the other side of the cut.",
+        "classes": {
+            "INVERT_AND_STITCH": true,
+            "CLOSE_GAP_COLINEAR": true,
+            "EXCISE_DUMMY_GAP": true,
+            "EXCISE_OVERLAP_ARTIFACT": true
+        },
+        "flank_bp": 500,
+        "min_flank_bp": 100,
+        "overlap_kmer": 31,
+        "overlap_min_kmer_fraction": 0.9,
+        "overlap_slack_bp": 20000
+    },
     "duplication_audit": {
         "_comment": "Report-only audit of copy-number gains next to edits. Windows of seam_window_bp around every join (plan part boundary or finish-scaffold component junction) and the whole span of every inserted non-graph part are tiled to tile_bp and mapped to the delivery and the input. A run of at least min_bp whose delivered copy number (direct or inverted) exceeds its input copy number and that lies within seam_margin_bp of a join or inside an inserted part is an introduced duplication, attributed to the plan part that supplies it. Positions with at least repeat_family_copies input or delivered copies (repeat families, satellites), terminal telomere tracts, telomere-motif runs and rDNA cassette fills are not flagged. Gains inside one assembled piece away from joins are not audited",
         "min_bp": 2000,

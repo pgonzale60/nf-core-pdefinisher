@@ -113,6 +113,7 @@ workflow PDEFINISHER {
         file("${projectDir}/scripts/package_reviewed_assembly.py", checkIfExists: true),
         file("${projectDir}/scripts/curation_edit_plan.py", checkIfExists: true),
         file("${projectDir}/scripts/approved_hifi_patches.py", checkIfExists: true),
+        file("${projectDir}/scripts/approved_gap_edits.py", checkIfExists: true),
         file("${projectDir}/modules/local/curationevaluator/resources/usr/lib/final_assessment.py", checkIfExists: true),
         file("${projectDir}/scripts/auto_approve.py", checkIfExists: true),
         file("${projectDir}/scripts/read_fallback.py", checkIfExists: true),
