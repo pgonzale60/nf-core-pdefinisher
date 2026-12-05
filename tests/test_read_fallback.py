@@ -163,3 +163,30 @@ def test_fill_that_contains_an_unplaced_record_places_it_and_a_partial_overlap_l
     assert document["placed_records"] == [placed] and "scaffold_1" not in document["objects"]
     assert json.loads((tmp_path / "evidence/read_fallbacks.json").read_text())["fallbacks"][0]["placed_records"] == [placed]
     package(fasta, tmp_path / "package", {"I"}, "TTAGGC", 3, assembly_plan=plan)
+
+
+@pytest.mark.skipif(not shutil.which("minimap2"), reason="requires minimap2")
+def test_identical_repeat_records_covered_by_one_fill_copy_are_not_both_placed(tmp_path):
+    core, repeat = seq(9000), seq(6000)
+    fill = CAP5 + seq(300) + repeat + seq(300)
+    base = {"I": core, "scaffold_a": repeat, "scaffold_b": repeat, "scaffold_c": seq(3000)}
+    fasta, plan, fills = run(tmp_path, {"I": core}, walker=[("I", "5p", "EXTENDED", fill)], base=base)
+    (placed,) = fills["bam:walker_manifest.tsv:1"]["placed_records"]
+    assert placed["record"] == "scaffold_a"
+    (start, end), = placed["fill_intervals"]
+    assert end - start >= 5900
+    assert set(dict(read_fasta(fasta))) == {"I", "scaffold_b", "scaffold_c"}
+
+
+@pytest.mark.skipif(not shutil.which("minimap2"), reason="requires minimap2")
+def test_rdna_cassettes_never_place_records(tmp_path):
+    fresh, anchor = seq(2000), seq(300)
+    iii = seq(3000) + "N" * 100 + seq(20000)
+    cassette = anchor + fresh + "N" * 50 + fresh + CAP3
+    cards = [{"card_id": "R-III", "chrom": "III", "terminus": "5p", "start": 0, "end": 500, "action": "RESOLVE_TERMINAL_RDNA"}]
+    base = {"III": iii, "scaffold_9": fresh}
+    fasta, _, fills = run(tmp_path, {"III": iii}, cards=cards, base=base,
+                          rdna=[("R-III", "III", "CASSETTE_RESOLVED_CAPPED", cassette, 300, 4050)])
+    assert fills["bam:rdna_manifest.tsv:1"]["status"] == "applied"
+    assert "placed_records" not in fills["bam:rdna_manifest.tsv:1"]
+    assert "scaffold_9" in dict(read_fasta(fasta))

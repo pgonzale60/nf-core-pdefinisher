@@ -27,7 +27,7 @@ The **finished germline T2T** field requires assigned germline caps at every dec
 
 ## Records placed by read fills
 
-An applied read fill that already carries at least `placed_record_fraction` (0.95) of an unplaced or unlocalised record, in blocks of at least `placed_record_identity` (95%), places that record: it is removed from the delivered FASTA, AGP and plan and listed under `placed_records` (record, length, coverage, fill id) in `read_fallbacks.json` and `assembly_plan.json`. Chromosomes and mitochondrial records are never removed this way, and a partly contained record stays in the delivery, where the duplication audit reports the duplicated part.
+An applied read fill that already carries at least `placed_record_fraction` (0.95) of an unplaced or unlocalised record, in blocks of at least `placed_record_identity` (95%), places that record: it is removed from the delivered FASTA, AGP and plan and listed under `placed_records` (record, length, coverage, fill id) in `read_fallbacks.json` and `assembly_plan.json`. Records are assigned longest first and only if they claim their own interval of the fill (at most `placed_record_overlap`, 10%, already claimed by longer placed records), so repeat copies that one fill copy covers are not all removed. rDNA cassette fills never place records, since a cassette is a representative unit array, not a locus. Chromosomes and mitochondrial records are never removed this way, and a partly contained record stays in the delivery, where the duplication audit reports the duplicated part.
 
 ## Duplication audit
 

@@ -211,16 +211,33 @@ def judge(fill, placement, target, overlap, motif, policy):
     return None
 
 
-def placed_records(base_records, chromosomes, sequences, applied, policy, work, threads):
-    """Unplaced records that an applied fill already carries: fill id and coverage per record.
+def merged(intervals):
+    out = []
+    for a, b in sorted(intervals):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def overlap_bp(left, right):
+    return sum(max(0, min(b, d) - max(a, c)) for a, b in left for c, d in right)
+
+
+def placed_records(base_records, chromosomes, sequences, fill_ids, policy, work, threads):
+    """Unplaced records that an applied walker or patch fill already carries, each on its own fill interval.
 
     A record counts as placed when blocks of at least `placed_record_identity` cover `placed_record_fraction` of
-    it. Chromosomes and mitochondrial records are never placed this way; partly covered records are kept.
+    it. Records are assigned longest first and a record is placed only if the fill interval it covers overlaps the
+    intervals already claimed by placed records by at most `placed_record_overlap` of its length, so repeats that
+    a single fill copy covers are not all removed. Chromosomes and mitochondrial records are never placed this
+    way, and rDNA cassettes (representative unit arrays, not loci) are not offered in `fill_ids`.
     """
     settings = policy["fallback"]
     unplaced = {name: seq for name, seq in base_records.items()
                 if name not in chromosomes and name.casefold() not in MITOCHONDRIAL_IDS}
-    if not unplaced or not applied:
+    if not unplaced or not fill_ids:
         return {}
     query = work / "unplaced_records.fa"
     query.write_text("".join(f">{name}\n{seq}\n" for name, seq in unplaced.items()))
@@ -228,20 +245,27 @@ def placed_records(base_records, chromosomes, sequences, applied, policy, work, 
     with paf.open("w") as handle:
         subprocess.run(["minimap2", "-c", "-x", "asm5", "-t", str(threads), str(sequences), str(query)],
                        stdout=handle, stderr=subprocess.DEVNULL, check=True)
-    spans = {}
+    blocks = {}
     for line in paf.read_text().splitlines():
         row = line.split("\t")
-        if int(row[9]) >= settings["placed_record_identity"] * int(row[10]):
-            spans.setdefault((row[0], row[5]), []).append((int(row[2]), int(row[3])))
-    placed = {}
-    for (name, fill_id), intervals in spans.items():
-        covered, end = 0, -1
-        for a, b in sorted(intervals):
-            covered += max(0, b - max(a, end))
-            end = max(end, b)
-        coverage = covered / len(unplaced[name])
-        if coverage >= settings["placed_record_fraction"] and coverage > placed.get(name, {}).get("coverage", 0):
-            placed[name] = {"record": name, "length": len(unplaced[name]), "coverage": round(coverage, 4), "fill": fill_id}
+        if row[5] in fill_ids and int(row[9]) >= settings["placed_record_identity"] * int(row[10]):
+            query_span, fill_span = blocks.setdefault((row[0], row[5]), ([], []))
+            query_span.append((int(row[2]), int(row[3])))
+            fill_span.append((int(row[7]), int(row[8])))
+    candidates = {}
+    for (name, fill_id), (query_span, fill_span) in blocks.items():
+        coverage = sum(b - a for a, b in merged(query_span)) / len(unplaced[name])
+        if coverage >= settings["placed_record_fraction"] and coverage > candidates.get(name, {}).get("coverage", 0):
+            candidates[name] = {"record": name, "length": len(unplaced[name]), "coverage": round(coverage, 4),
+                                "fill": fill_id, "fill_intervals": merged(fill_span)}
+    claimed, placed = {}, {}
+    for name in sorted(candidates, key=lambda n: (-len(unplaced[n]), n)):
+        entry = candidates[name]
+        taken = claimed.setdefault(entry["fill"], [])
+        if overlap_bp(entry["fill_intervals"], taken) <= settings["placed_record_overlap"] * entry["length"]:
+            taken.extend(map(tuple, entry["fill_intervals"]))
+            taken[:] = map(tuple, merged(taken))
+            placed[name] = entry
     return placed
 
 
@@ -303,7 +327,8 @@ def apply_read_fallbacks(reference, base, plan_path, manifests, walker_dir, rdna
             for fill in fills:
                 if fill["status"] == "applied":
                     handle.write(f">{fill['id']}\n{fill['sequence']}\n")
-        placed = placed_records(base_records, chromosomes, sequences, [f for f in fills if f["status"] == "applied"],
+        placed = placed_records(base_records, chromosomes, sequences,
+                                {f["id"] for f in fills if f["status"] == "applied" and f["source"] != "rdna_cassette"},
                                 policy, work, threads)
         for entry in placed.values():
             next(f for f in fills if f["id"] == entry["fill"]).setdefault("placed_records", []).append(entry)
