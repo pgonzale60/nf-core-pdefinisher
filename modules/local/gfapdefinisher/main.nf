@@ -16,6 +16,7 @@ process GFAPDEFINISHER {
     path package_script
     path edit_plan_script
     path hifi_patch_script
+    path gap_edit_script
     path assessment_lib
     path auto_approve_script
     path read_fallback_script
