@@ -3,7 +3,7 @@
 
 Only the sequence around joins is audited, so the cost does not grow with genome repetitiveness. Windows are cut
 from the delivery around every join (assembly-plan part boundary or finish-scaffold component junction, +/-
-`seam_window_bp`) and around every inserted non-graph part (read fills, HiFi patches). The windows, tiled to
+`seam_window_bp`) and over the whole span of every inserted non-graph part (read fills, HiFi patches). The windows, tiled to
 `tile_bp`, are mapped to the delivery and to the input assembly; the tile's own placement in the delivery is
 dropped. For each delivered position the number of delivered copies (direct or inverted, on the same record or
 another) is compared with the number of input copies. Runs of at least `min_bp` where the delivery holds more
@@ -29,7 +29,7 @@ from package_reviewed_assembly import read_fasta, sha256  # noqa: E402
 
 SETTINGS = ("min_bp", "min_alignment_bp", "min_identity", "preset", "merge_gap_bp", "repeat_family_copies",
             "max_secondary", "secondary_ratio", "telomere_fraction", "seam_margin_bp",
-            "seam_window_bp", "tile_bp", "max_insert_bp")
+            "seam_window_bp", "tile_bp")
 GRAPH_SOURCES = ("reference", "primary", "raw", "finish")
 TSV_FIELDS = ("record", "start", "end", "length", "role", "delivery_copies", "input_copies", "relation",
               "partners", "edit", "edit_fraction", "edit_id")
@@ -49,7 +49,9 @@ def align(target, query, paf, settings, threads):
     command = ["minimap2", "-c", "-x", settings["preset"], "-t", str(threads), "-N", str(settings["max_secondary"]),
                "-p", str(settings["secondary_ratio"]), "--secondary=yes", target, query]
     with paf.open("w") as handle:
-        subprocess.run(command, stdout=handle, stderr=subprocess.DEVNULL, check=True)
+        result = subprocess.run(command, stdout=handle, stderr=subprocess.PIPE, text=True)
+    if result.returncode:
+        raise RuntimeError(f"minimap2 failed ({result.returncode}): {result.stderr.strip()[-500:]}")
 
 
 def read_paf(path, settings):
@@ -225,9 +227,7 @@ def audit(input_fasta, delivery, plan_path, edit_plan_path, chromosomes, motif, 
     windows = {}
     for name in sequences:
         spans = [(pos - window, pos + window) for pos in seams[name]]
-        spans += [(start - margin, end + margin) if end - start <= settings["max_insert_bp"]
-                  else (start - window, start + window) for start, end in inserted[name]]
-        spans += [(end - window, end + window) for start, end in inserted[name] if end - start > settings["max_insert_bp"]]
+        spans += [(start - margin, end + margin) for start, end in inserted[name]]
         if spans:
             windows[name] = [(max(0, a), min(lengths[name], b)) for a, b in merge_windows(spans)]
     events, by_record = defaultdict(list), defaultdict(list)

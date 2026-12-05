@@ -192,3 +192,14 @@ def test_two_new_copies_of_one_input_sequence_are_both_introduced(tmp_path):
     assert summary["count"] == 2
     assert summary["bp"] == pytest.approx(10000, abs=1500)
     assert {seg["relations"][0] for seg in document["segments"]} == {"direct_same_record", "inverted_same_record"}
+
+
+def test_long_inserted_part_that_duplicates_input_sequence_is_counted_in_full(tmp_path):
+    original = {"I": seq(90000)}
+    fill = original["I"][10000:80000]
+    delivered = {"I": original["I"] + fill}
+    plan = {"I": parts(("reference", "I", 90000), ("telomere_walker", "I:3p", len(fill)))}
+    summary, _ = run(tmp_path, original, delivered, plan)
+    assert summary["count"] == 1
+    assert summary["bp"] == pytest.approx(70000, abs=3000)
+    assert list(summary["per_edit"]) == ["telomere_walker:I:3p"]

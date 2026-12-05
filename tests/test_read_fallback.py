@@ -1,8 +1,11 @@
 import csv
 import json
 import random
+import shutil
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from approved_hifi_patches import reverse_complement
@@ -139,3 +142,51 @@ def test_satellite_rich_fill_is_applied_and_an_arm_copy_is_withheld_with_the_mea
     assert 0.8 < dup["overlap"]["shared_kmer_fraction"] <= 1.0
     (region,) = dup["overlap"]["shared_regions"]
     assert region["source"] == "arm_after" and region["start"] < 100 and 2900 < region["end"] <= 3100
+
+
+@pytest.mark.skipif(not shutil.which("minimap2"), reason="requires minimap2")
+def test_fill_that_contains_an_unplaced_record_places_it_and_a_partial_overlap_leaves_it(tmp_path):
+    core = seq(9000)
+    whole, half = seq(6000), seq(6000)
+    # The fill carries `whole` reverse-complemented and only the first half of `half`.
+    fill = CAP5 + seq(300) + reverse_complement(whole) + seq(200) + half[:3000] + seq(200)
+    base = {"I": core, "scaffold_1": whole, "scaffold_2": half, "MT": seq(900)}
+    fasta, plan, fills = run(tmp_path, {"I": core}, walker=[("I", "5p", "EXTENDED", fill)], base=base)
+    applied = fills["bam:walker_manifest.tsv:1"]
+    assert applied["status"] == "applied"
+    delivered = dict(read_fasta(fasta))
+    assert set(delivered) == {"I", "scaffold_2", "MT"}
+    (placed,) = applied["placed_records"]
+    assert (placed["record"], placed["length"], placed["fill"]) == ("scaffold_1", 6000, "bam:walker_manifest.tsv:1")
+    assert placed["coverage"] >= 0.99
+    document = json.loads(plan.read_text())
+    assert document["placed_records"] == [placed] and "scaffold_1" not in document["objects"]
+    assert json.loads((tmp_path / "evidence/read_fallbacks.json").read_text())["fallbacks"][0]["placed_records"] == [placed]
+    package(fasta, tmp_path / "package", {"I"}, "TTAGGC", 3, assembly_plan=plan)
+
+
+@pytest.mark.skipif(not shutil.which("minimap2"), reason="requires minimap2")
+def test_identical_repeat_records_covered_by_one_fill_copy_are_not_both_placed(tmp_path):
+    core, repeat = seq(9000), seq(6000)
+    fill = CAP5 + seq(300) + repeat + seq(300)
+    base = {"I": core, "scaffold_a": repeat, "scaffold_b": repeat, "scaffold_c": seq(3000)}
+    fasta, plan, fills = run(tmp_path, {"I": core}, walker=[("I", "5p", "EXTENDED", fill)], base=base)
+    (placed,) = fills["bam:walker_manifest.tsv:1"]["placed_records"]
+    assert placed["record"] == "scaffold_a"
+    (start, end), = placed["fill_intervals"]
+    assert end - start >= 5900
+    assert set(dict(read_fasta(fasta))) == {"I", "scaffold_b", "scaffold_c"}
+
+
+@pytest.mark.skipif(not shutil.which("minimap2"), reason="requires minimap2")
+def test_rdna_cassettes_never_place_records(tmp_path):
+    fresh, anchor = seq(2000), seq(300)
+    iii = seq(3000) + "N" * 100 + seq(20000)
+    cassette = anchor + fresh + "N" * 50 + fresh + CAP3
+    cards = [{"card_id": "R-III", "chrom": "III", "terminus": "5p", "start": 0, "end": 500, "action": "RESOLVE_TERMINAL_RDNA"}]
+    base = {"III": iii, "scaffold_9": fresh}
+    fasta, _, fills = run(tmp_path, {"III": iii}, cards=cards, base=base,
+                          rdna=[("R-III", "III", "CASSETTE_RESOLVED_CAPPED", cassette, 300, 4050)])
+    assert fills["bam:rdna_manifest.tsv:1"]["status"] == "applied"
+    assert "placed_records" not in fills["bam:rdna_manifest.tsv:1"]
+    assert "scaffold_9" in dict(read_fasta(fasta))
