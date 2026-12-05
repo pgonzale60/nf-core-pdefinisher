@@ -48,8 +48,10 @@ def candidates(manifests):
         item = {"id": card_id, "card_action": action, "record": record, "inversion": None, "gap": None}
         if action == "INVERT_AND_STITCH":
             inv_start, inv_end = card.get("inv_start", start), card.get("inv_end", end)
+            fraction = re.search(r"VAF:\s*([\d.]+)%", str(card.get("evidence", {}).get("local_depth", "")))
             item.update(action=action, start=start, end=end,
-                        inversion=None if inv_start is None or inv_end is None else (int(inv_start), int(inv_end)))
+                        inversion=None if inv_start is None or inv_end is None else (int(inv_start), int(inv_end)),
+                        read_fraction=float(fraction.group(1)) / 100 if fraction else None)
         elif action in EXCISIONS:
             item.update(action=EXCISIONS[action], start=start, end=end, gap=(start, end))
         elif patch and patch["outcome"] in ENGINE_EXCISIONS:
@@ -81,6 +83,12 @@ def check_reference(item, reference, policy):
         inversion = item["inversion"]
         if inversion is None or not a <= inversion[0] < inversion[1] <= b:
             return "inversion_outside_edit_span"
+        # Each card rests on one split-read junction: a large block, or one most reads do not support, stays a
+        # review candidate (both junctions / Hi-C) instead of being flipped automatically.
+        if inversion[1] - inversion[0] > policy["invert_max_bp"]:
+            return "inversion_exceeds_size_gate"
+        if item.get("read_fraction") is None or item["read_fraction"] < policy["invert_min_read_fraction"]:
+            return "inversion_read_fraction_below_gate"
         rest = seq[a:inversion[0]] + seq[inversion[1]:b]
         if not rest or rest.strip("N"):
             return "edit_span_beyond_inversion_is_not_a_gap"
