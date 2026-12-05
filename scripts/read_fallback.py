@@ -269,6 +269,71 @@ def placed_records(base_records, chromosomes, sequences, fill_ids, policy, work,
     return placed
 
 
+def junction(fill, arm, hit, anchor_bp=40, reach=2000, slack=300):
+    """First exact `anchor_bp` match inside the overlap hit: fill[:i] + arm[j:] is then seamless."""
+    q0, t0 = hit["q0"], hit["t0"]
+    for i in range(q0, min(hit["q1"] - anchor_bp, q0 + reach)):
+        word = fill[i:i + anchor_bp]
+        if "N" in word:
+            continue
+        guess = t0 + i - q0
+        lo = max(0, guess - slack)
+        j = arm.find(word, lo, guess + slack + anchor_bp)
+        if j >= 0 and arm.find(word, j + 1, guess + slack + anchor_bp) < 0:
+            return i, j
+    return None
+
+
+def trim_fill(fill, placement, target, settings, motif, policy, work, threads):
+    """Join a withheld fill to the arm at the start of the collinear overlap between them.
+
+    The fill's arm-proximal part must be a same-strand copy of the arm that reaches the fill's proximal edge and
+    starts within `trim_max_arm_tip_bp` of the arm tip, so the join excises only a short, non-telomeric tip and the
+    copied part of the fill. Returns (trimmed fill, placement, trim record) or None.
+    """
+    side, a, b = fill["side"], *placement
+    window = settings["trim_window_bp"]
+    if side == "5p":
+        sequence, arm = fill["sequence"], target[:window]
+    else:
+        sequence, arm = reverse_complement(fill["sequence"]), reverse_complement(target[-window:])
+    length = len(sequence)
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "trim_fill.fa").write_text(f">fill\n{sequence}\n")
+    (work / "trim_arm.fa").write_text(f">arm\n{arm}\n")
+    result = subprocess.run(["minimap2", "-c", "-x", "asm10", "-t", str(threads), str(work / "trim_arm.fa"),
+                             str(work / "trim_fill.fa")], capture_output=True, text=True, check=True)
+    hits = []
+    for line in result.stdout.splitlines():
+        row = line.split("\t")
+        hit = {"q0": int(row[2]), "q1": int(row[3]), "t0": int(row[7]), "t1": int(row[8]), "n": int(row[10])}
+        if (row[4] == "+" and hit["n"] >= settings["trim_min_overlap_bp"]
+                and int(row[9]) >= settings["trim_min_identity"] * hit["n"]
+                and hit["q1"] >= length - settings["trim_edge_bp"] and hit["t0"] <= settings["trim_max_arm_tip_bp"]):
+            hits.append(hit)
+    for hit in sorted(hits, key=lambda h: -h["n"]):
+        found = junction(sequence, arm, hit)
+        if found is None:
+            continue
+        i, j = found
+        if side == "5p":
+            tip, new_placement = target[b:j], (0, j)
+            kept = sequence[:i]
+        else:
+            cut = len(target) - j
+            tip, new_placement = target[cut:a], (cut, len(target))
+            kept = reverse_complement(sequence[:i])
+        if j < (b if side == "5p" else len(target) - a) or not kept or telomeric(tip, motif, side, policy):
+            continue
+        trimmed = dict(fill, sequence=kept, signature=kept)
+        record = {"original_fill_bp": len(fill["sequence"]), "kept_fill_bp": len(kept),
+                  "dropped_fill_bp": len(fill["sequence"]) - len(kept),
+                  "original_reference_interval": [a, b], "placement": list(new_placement), "arm_bases_replaced": len(tip),
+                  "overlap_bp": hit["n"]}
+        return trimmed, new_placement, record
+    return None
+
+
 def apply_read_fallbacks(reference, base, plan_path, manifests, walker_dir, rdna_dir, closure_rows, chromosomes,
                          motif, policy, work, evidence, threads=4):
     """Apply at most one fill per open end and one per untouched rDNA gap; report every candidate.
@@ -313,10 +378,20 @@ def apply_read_fallbacks(reference, base, plan_path, manifests, walker_dir, rdna
         fill["overlap"] = measure(fill, placement, targets[record], graph_spans,
                                   [(span, f["sequence"]) for span, f in earlier], motif, policy)
         reason = judge(fill, placement, targets[record], fill["overlap"], motif, policy)
+        if reason == "sequence_already_present_on_arm" and fill["source"] == "telomere_walker" and fill["side"]:
+            trimmed = trim_fill(fill, placement, targets[record], settings, motif, policy, work / "trim", threads)
+            if trimmed:
+                candidate, new_placement, trim = trimmed
+                candidate["overlap"] = measure(candidate, new_placement, targets[record], graph_spans,
+                                               [(span, f["sequence"]) for span, f in earlier], motif, policy)
+                if judge(candidate, new_placement, targets[record], candidate["overlap"], motif, policy) is None:
+                    trim["original_overlap"] = fill["overlap"]
+                    fill.update(candidate, trim=trim)
+                    placement, reason = new_placement, None
         if reason:
             fill.update(status="withheld", reason=reason)
             continue
-        fill.update(status="applied", reason="graph_open_read_fill")
+        fill.update(status="applied", reason="graph_open_read_fill_trimmed" if "trim" in fill else "graph_open_read_fill")
         earlier.append((placement, fill))
         if fill["side"]:
             ends_taken[record, fill["side"]] = fill["id"]
@@ -376,6 +451,8 @@ def apply_read_fallbacks(reference, base, plan_path, manifests, walker_dir, rdna
             row["overlap"] = fill["overlap"]
         if "final_interval" in fill:
             row["final_interval"] = fill["final_interval"]
+        if "trim" in fill:
+            row["trim"] = fill["trim"]
         if "placed_records" in fill:
             row["placed_records"] = fill["placed_records"]
         inventory.append(row)

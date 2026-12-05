@@ -190,3 +190,34 @@ def test_rdna_cassettes_never_place_records(tmp_path):
     assert fills["bam:rdna_manifest.tsv:1"]["status"] == "applied"
     assert "placed_records" not in fills["bam:rdna_manifest.tsv:1"]
     assert "scaffold_9" in dict(read_fasta(fasta))
+
+
+@pytest.mark.skipif(not shutil.which("minimap2"), reason="requires minimap2")
+def test_fill_whose_proximal_part_copies_the_arm_is_joined_at_the_overlap(tmp_path):
+    tip, core = seq(800), seq(8000)
+    novel = seq(600)
+    fill = CAP5 + novel + core[:2500]
+    reference = {"I": tip + core}
+    fasta, plan, fills = run(tmp_path, reference, walker=[("I", "5p", "EXTENDED", fill)])
+    applied = fills["bam:walker_manifest.tsv:1"]
+    assert (applied["status"], applied["reason"]) == ("applied", "graph_open_read_fill_trimmed")
+    delivered = dict(read_fasta(fasta))["I"]
+    assert delivered.startswith(CAP5 + novel) and delivered.endswith(core)
+    assert delivered.count(core[1000:1200]) == 1 and tip not in delivered
+    trim = applied["trim"]
+    assert 700 <= trim["arm_bases_replaced"] <= 900 and trim["dropped_fill_bp"] >= 2400
+    assert trim["original_fill_bp"] == len(fill) and trim["kept_fill_bp"] == len(fill) - trim["dropped_fill_bp"]
+    package(fasta, tmp_path / "package", {"I"}, "TTAGGC", 3, assembly_plan=plan)
+    parts = json.loads(plan.read_text())["objects"]["I"]["parts"]
+    assert [part["source"] for part in parts] == ["telomere_walker", "reference"]
+    assert 700 <= parts[1]["source_start"] <= 900
+
+
+@pytest.mark.skipif(not shutil.which("minimap2"), reason="requires minimap2")
+def test_fill_with_an_inverted_copy_of_the_arm_stays_withheld(tmp_path):
+    core = seq(8000)
+    fill = CAP5 + seq(600) + reverse_complement(core[:2500])
+    _, _, fills = run(tmp_path, {"I": core}, walker=[("I", "5p", "EXTENDED", fill)])
+    withheld = fills["bam:walker_manifest.tsv:1"]
+    assert (withheld["status"], withheld["reason"]) == ("withheld", "sequence_already_present_on_arm")
+    assert "trim" not in withheld
