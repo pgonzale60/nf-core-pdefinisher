@@ -43,7 +43,9 @@
         "min_flank_bp": 100,
         "overlap_kmer": 31,
         "overlap_min_kmer_fraction": 0.9,
-        "overlap_slack_bp": 20000
+        "overlap_slack_bp": 20000,
+        "invert_max_bp": 1000000,
+        "invert_min_read_fraction": 0.5
     },
     "duplication_audit": {
         "_comment": "Report-only audit of copy-number gains next to edits. Windows of seam_window_bp around every join (plan part boundary or finish-scaffold component junction) and the whole span of every inserted non-graph part are tiled to tile_bp and mapped to the delivery and the input. A run of at least min_bp whose delivered copy number (direct or inverted) exceeds its input copy number and that lies within seam_margin_bp of a join or inside an inserted part is an introduced duplication, attributed to the plan part that supplies it. Positions with at least repeat_family_copies input or delivered copies (repeat families, satellites), terminal telomere tracts, telomere-motif runs and rDNA cassette fills are not flagged. Gains inside one assembled piece away from joins are not audited",

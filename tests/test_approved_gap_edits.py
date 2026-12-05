@@ -14,7 +14,9 @@ POLICY = {"gap_edits": {
     "classes": {name: True for name in ("INVERT_AND_STITCH", "CLOSE_GAP_COLINEAR", "EXCISE_DUMMY_GAP",
                                          "EXCISE_OVERLAP_ARTIFACT")},
     "flank_bp": 60, "min_flank_bp": 30, "overlap_kmer": 15, "overlap_min_kmer_fraction": 0.9, "overlap_slack_bp": 100,
+    "invert_max_bp": 1000, "invert_min_read_fraction": 0.5,
 }}
+SUPPORTED = {"local_depth": "100.0× (VAF: 80.0%)"}
 rng = random.Random(7)
 
 
@@ -101,7 +103,8 @@ def test_engine_excise_dummy_gap_outcome_on_patch_card(tmp_path):
 def test_invert_and_stitch_inverts_block_and_drops_gap(tmp_path, reverse):
     left, block, right = dna(100), dna(150), dna(100)
     reference = left + "N" * 20 + block + right
-    card = {"card_id": "C1", "action": "INVERT_AND_STITCH", "start": 100, "end": 270, "inv_start": 120, "inv_end": 270}
+    card = {"card_id": "C1", "action": "INVERT_AND_STITCH", "start": 100, "end": 270, "inv_start": 120, "inv_end": 270,
+            "evidence": SUPPORTED}
     delivery = reverse_complement(reference) if reverse else reference
     fasta, plan, rows = run(tmp_path, reference, [card], delivery=delivery)
     edited = left + reverse_complement(block) + right
@@ -119,10 +122,28 @@ def test_invert_and_stitch_inverts_block_and_drops_gap(tmp_path, reverse):
 def test_invert_with_block_before_gap(tmp_path):
     left, block, right = dna(100), dna(150), dna(100)
     reference = left + block + "N" * 20 + right
-    card = {"card_id": "C1", "action": "INVERT_AND_STITCH", "start": 100, "end": 270, "inv_start": 100, "inv_end": 250}
+    card = {"card_id": "C1", "action": "INVERT_AND_STITCH", "start": 100, "end": 270, "inv_start": 100, "inv_end": 250,
+            "evidence": SUPPORTED}
     fasta, _, rows = run(tmp_path, reference, [card])
     assert dict(read_fasta(fasta))["I"] == left + reverse_complement(block) + right
     assert rows["C1"]["status"] == "applied"
+
+
+@pytest.mark.parametrize(("inv_end", "evidence", "reason"), [
+    (250, {"local_depth": "100.0× (VAF: 29.2%)"}, "inversion_read_fraction_below_gate"),
+    (250, {}, "inversion_read_fraction_below_gate"),
+    (1250, SUPPORTED, "inversion_exceeds_size_gate"),
+])
+def test_invert_gate_withholds_large_or_weak_inversions(tmp_path, inv_end, evidence, reason):
+    left, right = dna(100), dna(100)
+    block = dna(inv_end - 100)
+    reference = left + block + "N" * 20 + right
+    end = inv_end + 20
+    card = {"card_id": "C1", "action": "INVERT_AND_STITCH", "start": 100, "end": end, "inv_start": 100,
+            "inv_end": inv_end, "evidence": evidence}
+    fasta, _, rows = run(tmp_path, reference, [card])
+    assert dict(read_fasta(fasta))["I"] == reference
+    assert rows["C1"]["status"] == "withheld" and rows["C1"]["reason"] == reason
 
 
 def overlap_fixture():
