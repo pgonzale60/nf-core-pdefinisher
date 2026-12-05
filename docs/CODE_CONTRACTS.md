@@ -416,12 +416,12 @@
 | `parse_assessment_record` | `function` | `L333-L340` | `def parse_assessment_record(sample, assessment)` | Cohort row for a graph-delivered sample: final state from the assessment, BAM metrics unavailable. |
 | `_n` | `function` | `L343-L345` | `def _n(value, spec='')` | Format a possibly-unavailable number. |
 | `_tot` | `function` | `L348-L350` | `def _tot(samples, key)` | Sum a metric over the samples that report it; unavailable (None) values are skipped. |
-| `compute_cohort_aggregates` | `function` | `L353-L506` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
-| `generate_markdown_report` | `function` | `L509-L760` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
-| `generate_tsv_table` | `function` | `L763-L867` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
-| `load_validation` | `function` | `L870-L879` | `def load_validation(filepath)` | Load a single sample curation validation JSON file. |
-| `render_validation_summary_section` | `function` | `L882-L921` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
-| `main` | `function` | `L924-L995` | `def main()` | — |
+| `compute_cohort_aggregates` | `function` | `L353-L510` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
+| `generate_markdown_report` | `function` | `L513-L773` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
+| `generate_tsv_table` | `function` | `L776-L880` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
+| `load_validation` | `function` | `L883-L892` | `def load_validation(filepath)` | Load a single sample curation validation JSON file. |
+| `render_validation_summary_section` | `function` | `L895-L934` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
+| `main` | `function` | `L937-L1008` | `def main()` | — |
 
 ### `modules/local/curationsynthesis/resources/usr/bin/pde_curation_synthesis.py`
 
