@@ -290,6 +290,69 @@ class TestCurationsynthesis(unittest.TestCase):
         self.assertIsInstance(card_oh["evidence"]["terminal_tract_bp"], int)
         self.assertEqual(card_oh["evidence"]["terminal_tract_bp"], 0)
 
+    def test_untracted_tip_is_never_skip_walker(self):
+        """Ends without a measured tip tract must not be retained as ALREADY_CAPPED (#178)."""
+        kw = dict(
+            nuclear_chroms=["chr1"],
+            chrom_lens={"chr1": 1000000},
+            grs_segments={},
+            core_segments={},
+            delfies_points={},
+            rdna_intervals={},
+            unitig_extensions={},
+            single_read_ext={},
+        )
+        junction = {
+            "clusters": [
+                {
+                    "classification": "GERMLINE_JUNCTION",
+                    "target_chrom": "chr1",
+                    "target_arm": "3p",
+                    "cluster_id": "J1",
+                    "read_count": 5,
+                    "mean_telomere_tract_bp": 700,
+                }
+            ]
+        }
+
+        def card_3p(**extra):
+            cards = synthesize_telomere_cards(**kw, **extra)
+            return next(c for c in cards if c["chrom"] == "chr1" and c["terminus"] == "3p")
+
+        # Overhang status + junction evidence, nothing extending: reaches Level 5b, not SKIP_WALKER.
+        card = card_3p(
+            baseline_status={("chr1", "3p"): "TELOMERE_IN_OVERHANG"},
+            tip_tract_bp={("chr1", "3p"): 0},
+            telo_junctions=junction,
+        )
+        self.assertEqual(card["classification"], "SATELLITE_LINKED_TELOMERE")
+
+        # ALREADY_CAPPED with a measured tract of 0 bp is not capped either.
+        for tracts in ({("chr1", "3p"): 0},):
+            card = card_3p(
+                baseline_status={("chr1", "3p"): "ALREADY_CAPPED"},
+                tip_tract_bp=tracts,
+                telo_junctions=junction,
+            )
+            self.assertNotEqual(card["action"], "SKIP_WALKER")
+            self.assertEqual(card["classification"], "SATELLITE_LINKED_TELOMERE")
+
+            card = card_3p(
+                baseline_status={("chr1", "3p"): "ALREADY_CAPPED"},
+                tip_tract_bp=tracts,
+            )
+            self.assertNotEqual(card["action"], "SKIP_WALKER")
+            self.assertEqual(card["evidence"]["baseline_status"], "ALREADY_CAPPED")
+            self.assertEqual(card["evidence"]["terminal_tract_bp"], 0)
+
+        # A measured tract with no deeper extension is the only SKIP_WALKER case.
+        card = card_3p(
+            baseline_status={("chr1", "3p"): "ALREADY_CAPPED"},
+            tip_tract_bp={("chr1", "3p"): 500},
+            telo_junctions=junction,
+        )
+        self.assertEqual(card["action"], "SKIP_WALKER")
+
     def test_level_5c_cap_with_read_multi_read_support(self):
         chrom_lens = {"chr1": 1000000}
         nuclear_chroms = ["chr1"]
