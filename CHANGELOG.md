@@ -27,6 +27,7 @@ First software release of nf-core/pdefinisher.
 
 ### Fixed
 
+- The cohort summary's key-indicator table reports `n/a` for baselines and BAM-derived metrics that no sample provides, instead of `0 gaps resolved (100.0%)`, `+0 ends`, `0 scaffolds assimilated` and `+0 bp` deltas on graph-only cohorts; the Finished Genomes baseline no longer repeats the curated count, and `gap_reduction_pct` is `null` when no sample reports baseline gaps (#175).
 - `TARGETEDGAPASSEMBLY` and `TELOMEREWALKER` now receive the reference `.fai` from `BGZIPFASTA`. Without it, `samtools faidx` rebuilt the indexes inside each task and rewrote `BGZIPFASTA`'s `.gzi` through the staged symlink, which changed its mtime, so both engines missed the cache on every `-resume`.
 - Workflow outputs now honour `--outdir` instead of landing in `./results` (#72).
 - Graph rows with `ont_reads` align them to the primary and raw unitig graphs in dedicated 16-CPU `MINIMAP2_ONT`/`MINIMAP2_RAW_ONT` tasks; `GFAPDEFINISHER` no longer runs whole-genome read alignment, which hit the queue run limit on large ONT datasets (#158).

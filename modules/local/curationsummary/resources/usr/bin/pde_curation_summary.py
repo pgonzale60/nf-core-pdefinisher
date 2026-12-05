@@ -396,11 +396,13 @@ def compute_cohort_aggregates(samples_data):
     patched_bp = _tot(samples_data, "patched_bp")
     excised_bp = _tot(samples_data, "excised_bp")
 
-    gap_reduction_pct = (
-        round((gaps_resolved / baseline_gaps) * 100.0, 1)
-        if baseline_gaps > 0
-        else (100.0 if remaining_gaps_pre_evidence == 0 else 0.0)
-    )
+    # Undefined (None) when no sample reports baseline gaps; 100% only when every reported baseline was already gapless.
+    if baseline_gaps > 0:
+        gap_reduction_pct = round((gaps_resolved / baseline_gaps) * 100.0, 1)
+    elif pre_gaps:
+        gap_reduction_pct = 100.0 if remaining_gaps_pre_evidence == 0 else 0.0
+    else:
+        gap_reduction_pct = None
 
     unplaced_scaffolds_absorbed = sum(
         -s["scaffolds_delta"] for s in samples_data if s["scaffolds_delta"] is not None and s["scaffolds_delta"] < 0
@@ -441,6 +443,8 @@ def compute_cohort_aggregates(samples_data):
     return {
         "total_genomes": total_genomes,
         "pre_evidence_genomes": len(pre),
+        "pre_gap_evidence_genomes": len(pre_gaps),
+        "bam_genomes": sum(1 for s in samples_data if s["evidence_route"] == "bam"),
         "gold_finished_genomes": gold_finished,
         "gold_finished_pct": round((gold_finished / total_genomes) * 100.0, 1),
         "t2t_genomes_pre": t2t_pre,
@@ -519,30 +523,41 @@ def generate_markdown_report(prefix, agg, samples_data):
     md.append("## Executive Key Performance Indicators\n")
     md.append("| Metric | Baseline | Curated Outcome | Cohort Impact / Gain |")
     md.append("| :--- | :--- | :--- | :--- |")
+    # Baselines and BAM-derived deltas are reported only over the samples that provide them; none -> n/a, never 0.
+    has_pre = agg["pre_evidence_genomes"] > 0
+    has_pre_gaps = agg["pre_gap_evidence_genomes"] > 0
+    has_bam = agg["bam_genomes"] > 0
+    caps_pre = f"{agg['t2t_genomes_pre']} / {agg['pre_evidence_genomes']} with pre-curation evidence" if has_pre else NA_MD
+    gapless_pre = (
+        f"{agg['gapless_genomes_pre']} / {agg['pre_gap_evidence_genomes']} with pre-curation evidence" if has_pre_gaps else NA_MD
+    )
+    termini_pre = f"{agg['pre_capped_termini']} / {agg['pre_evidence_termini']} with pre-curation evidence" if has_pre else NA_MD
+    termini_gain = (
+        f"; +{agg['net_telo_added']} ends (+{agg['net_telo_bp']:,} bp telomeric tracts) in BAM-evaluated samples" if has_pre else ""
+    )
+    gaps_pre = f"{agg['baseline_gaps']} baseline gaps (pre-curation evidence)" if has_pre_gaps else NA_MD
+    gaps_gain = f"**{agg['gaps_resolved']} gaps resolved ({agg['gap_reduction_pct']}%)**" if has_pre_gaps else NA_MD
     md.append(
         f"| **Finished Genomes (Germline T2T)** | "
-        f"{agg.get('gold_finished_genomes', 0)} / {agg['total_genomes']} | "
+        f"{NA_MD} | "
         f"**{agg.get('gold_finished_genomes', 0)} / {agg['total_genomes']} ({agg.get('gold_finished_pct', 0.0)}%)** | "
         f"Gold standard: every end a germline cap, no nuclear gaps beyond anchored rDNA array placeholders |"
     )
     md.append(
-        f"| **Genomes with Complete End Caps** | "
-        f"{agg['t2t_genomes_pre']} / {agg['pre_evidence_genomes']} with pre-curation evidence | "
+        f"| **Genomes with Complete End Caps** | {caps_pre} | "
         f"**{agg['t2t_genomes_post']} / {agg['total_genomes']} ({agg['t2t_genomes_post_pct']}%)** | "
         f"{agg.get('near_t2t_genomes_post', 0)} near-complete |"
     )
     md.append(
-        f"| **Non-rDNA Gapless Genomes** | "
-        f"{agg['gapless_genomes_pre']} / {agg['pre_evidence_genomes']} with pre-curation evidence | "
+        f"| **Non-rDNA Gapless Genomes** | {gapless_pre} | "
         f"**{agg['gapless_non_rdna_post']} / {agg['total_genomes']} ({agg['gapless_non_rdna_post_pct']}%)** | "
         f"{agg['gapless_genomes_post']} strictly 0 Ns |"
     )
     md.append(
-        f"| **Chromosome Termini Capped** | "
-        f"{agg['pre_capped_termini']} / {agg['pre_evidence_termini']} with pre-curation evidence | "
+        f"| **Chromosome Termini Capped** | {termini_pre} | "
         f"**{agg['post_capped_termini']} / {agg['total_termini']} ({agg['cohort_t2t_completeness_pct']}%)** | "
-        f"{agg['germline_cap_termini']} germline, {agg['somatic_boundary_termini']} somatic, {agg['unresolved_termini']} unresolved; "
-        f"+{agg['net_telo_added']} ends (+{agg['net_telo_bp']:,} bp telomeric tracts) in BAM-evaluated samples |"
+        f"{agg['germline_cap_termini']} germline, {agg['somatic_boundary_termini']} somatic, {agg['unresolved_termini']} unresolved"
+        f"{termini_gain} |"
     )
     if agg.get("total_unitigs_assembled", 0) > 0:
         md.append(
@@ -551,25 +566,23 @@ def generate_markdown_report(prefix, agg, samples_data):
             f"**{agg['total_unitigs_assigned']} / {agg['total_unitigs_assembled']} assigned ({agg['unitig_assignment_pct']}%)** | "
             f"{agg['total_unitigs_unassigned']} unassigned unitigs across cohort |"
         )
-    md.append(
-        f"| **Assembly Gaps Resolved** | "
-        f"{agg['baseline_gaps']} baseline gaps (pre-curation evidence) | "
-        f"**{agg['remaining_gaps']} remaining gaps** | "
-        f"**{agg['gaps_resolved']} gaps resolved ({agg['gap_reduction_pct']}%)** |"
-    )
-    md.append(
-        f"| **Gap Resolution Breakdown** | "
-        f"Excised: {agg['gaps_excised']} | "
-        f"Patched: {agg['gaps_patched']} (+{agg['patched_bp']:,} bp) | "
-        f"Excised Ns: {agg['excised_bp']:,} bp |"
-    )
-    unplaced_str = f"{agg['unplaced_scaffolds_absorbed']} scaffolds assimilated / retired"
-    md.append(
-        f"| **Scaffold Assimilation & Purity** | "
-        f"Baseline unplaced | "
-        f"{unplaced_str} | "
-        f"Net non-rDNA delta: {agg['net_non_rdna_delta_bp']:+,} bp (Total net delta: {agg['net_length_delta_bp']:+,} bp) |"
-    )
+    md.append(f"| **Assembly Gaps Resolved** | {gaps_pre} | **{agg['remaining_gaps']} remaining gaps** | {gaps_gain} |")
+    if has_bam:
+        md.append(
+            f"| **Gap Resolution Breakdown** | "
+            f"Excised: {agg['gaps_excised']} | "
+            f"Patched: {agg['gaps_patched']} (+{agg['patched_bp']:,} bp) | "
+            f"Excised Ns: {agg['excised_bp']:,} bp |"
+        )
+        md.append(
+            f"| **Scaffold Assimilation & Purity** | "
+            f"Baseline unplaced | "
+            f"{agg['unplaced_scaffolds_absorbed']} scaffolds assimilated / retired | "
+            f"Net non-rDNA delta: {agg['net_non_rdna_delta_bp']:+,} bp (Total net delta: {agg['net_length_delta_bp']:+,} bp) |"
+        )
+    else:
+        md.append(f"| **Gap Resolution Breakdown** | {NA_MD} | {NA_MD} | {NA_MD} (no BAM-evaluated samples) |")
+        md.append(f"| **Scaffold Assimilation & Purity** | {NA_MD} | {NA_MD} | {NA_MD} (no BAM-evaluated samples) |")
     audited = agg["audit_reconciled_genomes"]
     if audited == 0:
         conserved_badge = "n/a (no BAM audit)"

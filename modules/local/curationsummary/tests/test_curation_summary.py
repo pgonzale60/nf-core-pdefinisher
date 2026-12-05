@@ -248,6 +248,15 @@ class TestCurationSummary(unittest.TestCase):
         dup_tsv = generate_tsv_table([with_dups]).splitlines()
         self.assertEqual(dup_tsv[1].split("\t")[dup_tsv[0].split("\t").index("introduced_duplication_bp")], "7300")
         self.assertIn("| 2 / 7,300 |", generate_markdown_report("TEST_COHORT", compute_cohort_aggregates([with_dups]), [with_dups]))
+        # A graph-only cohort has no baseline: gap resolution is undefined, not 0 resolved at 100%.
+        graph_agg = compute_cohort_aggregates([with_dups])
+        self.assertIsNone(graph_agg["gap_reduction_pct"])
+        graph_md = generate_markdown_report("TEST_COHORT", graph_agg, [with_dups])
+        kpi = {line.split(" | ")[0]: line for line in graph_md.splitlines() if line.startswith("| **")}
+        self.assertEqual(kpi["| **Assembly Gaps Resolved**"], "| **Assembly Gaps Resolved** | n/a | **3 remaining gaps** | n/a |")
+        self.assertNotIn("+0 ends", kpi["| **Chromosome Termini Capped**"])
+        self.assertNotIn("0 scaffolds assimilated", graph_md)
+        self.assertTrue(kpi["| **Finished Genomes (Germline T2T)**"].startswith("| **Finished Genomes (Germline T2T)** | n/a |"))
 
     def test_satellite_scaffold_junctions_reported_apart_from_baseline_gaps(self):
         cap5, cap3, core = "GCCTAA" * 20, "TTAGGC" * 20, "ACGT" * 50
