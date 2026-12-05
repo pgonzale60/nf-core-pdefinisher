@@ -89,6 +89,13 @@ input:
           without the engine having to decompress it first.
         pattern: "*.fa.gz.gzi"
         ontologies: []
+    - ref_fai:
+        type: file
+        description: |
+          The .fai index of the bgzipped reference. Staged so `samtools faidx` does not
+          rebuild the indexes, which would rewrite the staged .gzi in place.
+        pattern: "*.fa.gz.fai"
+        ontologies: []
     - telo_unitigs:
         type: file
         description: De novo assembled telomeric unitigs used as walk seeds

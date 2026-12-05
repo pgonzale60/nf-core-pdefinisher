@@ -6,7 +6,7 @@ process TELOMEREWALKER {
     container 'community.wave.seqera.io/library/hifiasm_abpoa_minimap2_samtools_gfatools_python:b88b84d24c308348'
 
     input:
-    tuple val(meta), path(blueprint_json), path(telomere_profile), path(bam), path(bai), path(ref_fasta), path(ref_gzi), path(telo_unitigs), path(unplaced_paf)
+    tuple val(meta), path(blueprint_json), path(telomere_profile), path(bam), path(bai), path(ref_fasta), path(ref_gzi), path(ref_fai), path(telo_unitigs), path(unplaced_paf)
     val telomere_repeat
 
     output:
@@ -38,7 +38,7 @@ process TELOMEREWALKER {
 
     def blueprint_arg = blueprint_json ? "--blueprint \"${blueprint_json}\"" : ""
     """
-    # Tool: pde_telomere_walker.py | Script-SHA: 8360fe3b23d73ab1
+    # Tool: pde_telomere_walker.py | Script-SHA: 261812179478194c
     pde_telomere_walker.py \\
         --ref "${ref_fasta}" \\
         --bam "${bam}" \\

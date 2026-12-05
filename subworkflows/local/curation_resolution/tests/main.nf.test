@@ -51,7 +51,8 @@ nextflow_workflow {
                 input[8] = Channel.of([
                     [ id:'test' ],
                     file(params.sanger_testdata_base_path + 'Meles_meles/assembly/release/mMelMel3.1_paternal_haplotype/GCA_922984935.2.subset.fasta.gz', checkIfExists: true),
-                    file(params.sanger_testdata_base_path + 'Meles_meles/assembly/release/mMelMel3.1_paternal_haplotype/GCA_922984935.2.subset.fasta.gz.gzi', checkIfExists: true)
+                    file(params.sanger_testdata_base_path + 'Meles_meles/assembly/release/mMelMel3.1_paternal_haplotype/GCA_922984935.2.subset.fasta.gz.gzi', checkIfExists: true),
+                    file(params.sanger_testdata_base_path + 'Meles_meles/assembly/release/mMelMel3.1_paternal_haplotype/GCA_922984935.2.subset.fasta.gz.fai', checkIfExists: true)
                 ])
                 input[9] = 'TTAGGC'
                 """

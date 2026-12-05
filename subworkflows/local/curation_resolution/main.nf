@@ -19,7 +19,7 @@ workflow CURATION_RESOLUTION {
     ch_telo_unitigs     // channel: [ val(meta), path(telo_unitigs_fasta) ]
     ch_unplaced_paf     // channel: [ val(meta), path(unplaced_paf) ]
     ch_flye_assembly    // channel: [ val(meta), path(flye_fasta), path(flye_info), path(flye_paf), path(flye_gfa) ]
-    ch_indexed_ref      // channel: [ val(meta), path(ref_bgzipped), path(ref_gzi) ]
+    ch_indexed_ref      // channel: [ val(meta), path(ref_bgzipped), path(ref_gzi), path(ref_fai) ]
     val_telomere_repeat // val: e.g. 'TTAGGC'
 
     main:
@@ -32,12 +32,12 @@ workflow CURATION_RESOLUTION {
         .join(ch_bam, by: 0)
         .join(ch_indexed_ref, by: 0)
         .join(ch_policy_json, by: 0)
-        // join() flattens rather than nesting, so the indexed reference's two paths arrive
-        // as two separate arguments. Every element of the joined tuple gets a name here:
+        // join() flattens rather than nesting, so the indexed reference's three paths arrive
+        // as three separate arguments. Every element of the joined tuple gets a name here:
         // there is no "is it a list this time" guesswork, and a channel whose width changes
         // fails loudly instead of destructuring into something loose.
-        .map { meta, blueprint, bam, bai, ref_gz, ref_gzi, policy ->
-            tuple(meta, blueprint, bam, bai, ref_gz, ref_gzi, policy)
+        .map { meta, blueprint, bam, bai, ref_gz, ref_gzi, ref_fai, policy ->
+            tuple(meta, blueprint, bam, bai, ref_gz, ref_gzi, ref_fai, policy)
         }
 
     TARGETEDGAPASSEMBLY (
@@ -54,7 +54,7 @@ workflow CURATION_RESOLUTION {
         .join(ch_telo_unitigs, by: 0)
         .join(ch_unplaced_paf, by: 0)
         // Five joins, one name per resulting element (see the note on the gap input above):
-        // meta, blueprint, bam, bai, ref_gz, ref_gzi, unitigs, unplaced_paf.
+        // meta, blueprint, bam, bai, ref_gz, ref_gzi, ref_fai, unitigs, unplaced_paf.
         //
         // The walker also accepts a PROFILE_TELOMERES table of unitig alignment coordinates, and that
         // slot is passed empty here on purpose. Nothing in this pipeline produces that table: the
@@ -62,8 +62,8 @@ workflow CURATION_RESOLUTION {
         // different shape, and handing it over as a profile is how a cap came to report a whole
         // unitig as its extension. A unitig's interval now arrives on the Module 2 card
         // (evidence.unitig_extension_region), which is the stage that measured it.
-        .map { meta, blueprint, bam, bai, ref_gz, ref_gzi, unitigs, unplaced_paf ->
-            tuple(meta, blueprint, [], bam, bai, ref_gz, ref_gzi, unitigs, unplaced_paf)
+        .map { meta, blueprint, bam, bai, ref_gz, ref_gzi, ref_fai, unitigs, unplaced_paf ->
+            tuple(meta, blueprint, [], bam, bai, ref_gz, ref_gzi, ref_fai, unitigs, unplaced_paf)
         }
 
     TELOMEREWALKER (

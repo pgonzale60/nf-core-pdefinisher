@@ -95,6 +95,13 @@ input:
           without the engine having to decompress it first.
         pattern: "*.fa.gz.gzi"
         ontologies: []
+    - ref_fai:
+        type: file
+        description: |
+          The .fai index of the bgzipped reference. Staged so `samtools faidx` does not
+          rebuild the indexes, which would rewrite the staged .gzi in place.
+        pattern: "*.fa.gz.fai"
+        ontologies: []
     - policy_json:
         type: file
         description: Curation policy JSON containing canonical thresholds and floors

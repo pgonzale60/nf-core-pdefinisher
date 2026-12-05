@@ -175,8 +175,18 @@ def require_indexable_reference(ref_fasta):
         raise RuntimeError(f"reference {ref_fasta} does not exist")
     if ref_fasta in _INDEXABLE_REF_CACHE:
         return _INDEXABLE_REF_CACHE[ref_fasta]
+    # A staged .fai (and .gzi) is a symlink into BGZIPFASTA's work directory. Rebuilding
+    # with `samtools faidx <ref>` would write through it, changing the upstream index's
+    # mtime and breaking -resume, so an existing index is only probed with a region read.
+    fai = ref_fasta + ".fai"
+    if os.path.exists(fai):
+        with open(fai) as fh:
+            first = fh.readline().split("\t", 1)[0]
+        cmd = ["samtools", "faidx", ref_fasta, f"{first}:1-1"]
+    else:
+        cmd = ["samtools", "faidx", ref_fasta]
     try:
-        res = subprocess.run(["samtools", "faidx", ref_fasta], capture_output=True, text=True)
+        res = subprocess.run(cmd, capture_output=True, text=True)
     except OSError as e:
         raise RuntimeError(f"cannot run samtools to index {ref_fasta}: {e}")
     if res.returncode != 0 or not os.path.exists(ref_fasta + ".fai"):

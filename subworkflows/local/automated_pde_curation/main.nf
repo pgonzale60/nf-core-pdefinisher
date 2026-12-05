@@ -118,14 +118,20 @@ workflow AUTOMATED_PDE_CURATION {
     // sample in the channel so a missing index is *reported* rather than silently
     // dropping the sample from the pipeline.
     //
+    // The .fai travels with it. Without a staged .fai, the engines' `samtools faidx`
+    // rebuilds both indexes in their task directory, and the .gzi write follows the
+    // staged symlink into BGZIPFASTA's work directory. That rewrite changes the .gzi
+    // mtime, so every later -resume misses the cache for both engines.
+    //
     ch_indexed_assembly = BGZIPFASTA.out.fasta
         .join(BGZIPFASTA.out.gzi, by: 0, remainder: true)
-        .map { meta, fasta, gzi ->
-            if (!gzi) {
-                error("BGZIPFASTA produced no .gzi for ${meta.id} (${fasta}). The resolution " +
+        .join(BGZIPFASTA.out.fai, by: 0, remainder: true)
+        .map { meta, fasta, gzi, fai ->
+            if (!gzi || !fai) {
+                error("BGZIPFASTA produced no .gzi/.fai for ${meta.id} (${fasta}). The resolution " +
                       "engines require an indexed reference and there is no fallback.")
             }
-            tuple(meta, fasta, gzi)
+            tuple(meta, fasta, gzi, fai)
         }
 
     // =========================================================================
