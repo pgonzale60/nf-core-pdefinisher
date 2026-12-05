@@ -579,9 +579,14 @@ def synthesize_telomere_cards(
             deeper_ext = max(best_u_bp, valid_read_ext_bp)
 
             # LEVEL 4: Baseline Capped vs. Overhang Extension
+            # A measured tract of 0 bp means the draft tip is not capped whatever the status says:
+            # such ends go to the overhang card, Level 5b or the walker, never SKIP_WALKER. Only a
+            # summary predating the tract column (no value at all) falls back to the status alone.
+            measured_tract = (tip_tract_bp or {}).get((c, e))
+            tip_has_tract = b_stat == "ALREADY_CAPPED" and (measured_tract is None or measured_tract > 0)
+            level4_fallthrough = False
             if b_stat in ("ALREADY_CAPPED", "TELOMERE_IN_OVERHANG"):
-                measured_tract = (tip_tract_bp or {}).get((c, e))
-                if b_stat == "TELOMERE_IN_OVERHANG" or measured_tract == 0:
+                if not tip_has_tract:
                     t_match = (terminal_matches or {}).get((c, e))
                     junc_match = t_match.get("cluster") if t_match else None
                     if not junc_match and telo_junctions:
@@ -598,11 +603,11 @@ def synthesize_telomere_cards(
                     # but a distal telomeric junction cluster or scaffold match exists, fall through to Level 5b
                     # (SATELLITE_LINKED_TELOMERE) rather than stranding this end in a dead-end overhang card.
                     if deeper_ext < min_ext_bp and (junc_match or (t_match and t_match.get("scaffolds"))):
-                        pass
+                        level4_fallthrough = True
                     else:
                         evidence_dict = {
                             "baseline_status": b_stat,
-                            "terminal_tract_bp": int(measured_tract),
+                            "terminal_tract_bp": int(measured_tract or 0),
                             "deep_spanning_overhang_bp": int(deeper_ext),
                             "candidate_read": read_qname if is_valid_germline_read else "None",
                             "candidate_unitig": best_u_name,
@@ -654,73 +659,74 @@ def synthesize_telomere_cards(
                         card_idx += 1
                         continue
 
-                if deeper_ext >= min_ext_bp:
-                    cards.append(
-                        {
-                            "card_id": f"CARD-TELO-{card_idx:02d}",
-                            "domain": "DOMAIN_TERMINUS",
-                            "category": "Chromosome Terminus: Extend Telomere Tract",
-                            "title": f"Terminus at {term_id}",
-                            "chrom": c,
-                            "terminus": e,
-                            "start": eff_start if e == "5p" else eff_len,
-                            "end": eff_start if e == "5p" else eff_len,
-                            "action": "EXTEND_TELOMERE_TRACT",
-                            "classification": "DRAFT_HAS_TELOMERE",
-                            "confidence": "HIGH",
-                            "authorized_read_qname": (
-                                None
-                                if (best_u_name != "None" and best_u_bp >= min_ext_bp)
-                                else (read_qname if is_valid_germline_read else None)
-                            ),
-                            "authorized_unitig_id": (
-                                best_u_name
-                                if (best_u_name != "None" and best_u_bp >= min_ext_bp)
-                                else None
-                            ),
-                            "effective_chrom_start": eff_start,
-                            "effective_chrom_len": eff_len,
-                            "evidence": {
-                                "baseline_status": "ALREADY_CAPPED",
-                                "deep_spanning_overhang_bp": int(deeper_ext),
-                                "candidate_read": read_qname if is_valid_germline_read else "None",
-                                "candidate_unitig": best_u_name,
-                                **({"unitig_extension_region": best_u_region} if best_u_region else {}),
-                            },
-                            "instructions": [
-                                "Draft tip contains canonical telomeric repeats in baseline assembly.",
-                                "Spanning sequence extends array deeper beyond baseline.",
-                            ],
-                        }
-                    )
                 else:
-                    cards.append(
-                        {
-                            "card_id": f"CARD-TELO-{card_idx:02d}",
-                            "domain": "DOMAIN_TERMINUS",
-                            "category": "Chromosome Terminus: Baseline Capped (Retain As-Is)",
-                            "title": f"Terminus at {term_id}",
-                            "chrom": c,
-                            "terminus": e,
-                            "start": eff_start if e == "5p" else eff_len,
-                            "end": eff_start if e == "5p" else eff_len,
-                            "action": "SKIP_WALKER",
-                            "classification": "ALREADY_CAPPED",
-                            "confidence": "HIGH",
-                            "effective_chrom_start": eff_start,
-                            "effective_chrom_len": eff_len,
-                            "evidence": {
-                                "baseline_status": "ALREADY_CAPPED",
-                                "deep_spanning_overhang_bp": int(deeper_ext),
-                            },
-                            "instructions": [
-                                "Draft tip contains canonical telomeric repeats in baseline assembly.",
-                                "No deeper spanning extension observed. Retain draft baseline intact (SKIP_WALKER).",
-                            ],
-                        }
-                    )
-                card_idx += 1
-                continue
+                    if deeper_ext >= min_ext_bp:
+                        cards.append(
+                            {
+                                "card_id": f"CARD-TELO-{card_idx:02d}",
+                                "domain": "DOMAIN_TERMINUS",
+                                "category": "Chromosome Terminus: Extend Telomere Tract",
+                                "title": f"Terminus at {term_id}",
+                                "chrom": c,
+                                "terminus": e,
+                                "start": eff_start if e == "5p" else eff_len,
+                                "end": eff_start if e == "5p" else eff_len,
+                                "action": "EXTEND_TELOMERE_TRACT",
+                                "classification": "DRAFT_HAS_TELOMERE",
+                                "confidence": "HIGH",
+                                "authorized_read_qname": (
+                                    None
+                                    if (best_u_name != "None" and best_u_bp >= min_ext_bp)
+                                    else (read_qname if is_valid_germline_read else None)
+                                ),
+                                "authorized_unitig_id": (
+                                    best_u_name
+                                    if (best_u_name != "None" and best_u_bp >= min_ext_bp)
+                                    else None
+                                ),
+                                "effective_chrom_start": eff_start,
+                                "effective_chrom_len": eff_len,
+                                "evidence": {
+                                    "baseline_status": "ALREADY_CAPPED",
+                                    "deep_spanning_overhang_bp": int(deeper_ext),
+                                    "candidate_read": read_qname if is_valid_germline_read else "None",
+                                    "candidate_unitig": best_u_name,
+                                    **({"unitig_extension_region": best_u_region} if best_u_region else {}),
+                                },
+                                "instructions": [
+                                    "Draft tip contains canonical telomeric repeats in baseline assembly.",
+                                    "Spanning sequence extends array deeper beyond baseline.",
+                                ],
+                            }
+                        )
+                    else:
+                        cards.append(
+                            {
+                                "card_id": f"CARD-TELO-{card_idx:02d}",
+                                "domain": "DOMAIN_TERMINUS",
+                                "category": "Chromosome Terminus: Baseline Capped (Retain As-Is)",
+                                "title": f"Terminus at {term_id}",
+                                "chrom": c,
+                                "terminus": e,
+                                "start": eff_start if e == "5p" else eff_len,
+                                "end": eff_start if e == "5p" else eff_len,
+                                "action": "SKIP_WALKER",
+                                "classification": "ALREADY_CAPPED",
+                                "confidence": "HIGH",
+                                "effective_chrom_start": eff_start,
+                                "effective_chrom_len": eff_len,
+                                "evidence": {
+                                    "baseline_status": "ALREADY_CAPPED",
+                                    "deep_spanning_overhang_bp": int(deeper_ext),
+                                },
+                                "instructions": [
+                                    "Draft tip contains canonical telomeric repeats in baseline assembly.",
+                                    "No deeper spanning extension observed. Retain draft baseline intact (SKIP_WALKER).",
+                                ],
+                            }
+                        )
+                    card_idx += 1
+                    continue
 
             # LEVEL 5a: Phase 1 Deterministic Unitig Capping
             if best_u_bp >= min_ext_bp and best_u_name != "None":
