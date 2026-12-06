@@ -8,7 +8,7 @@ British spelling standard enforced.
 import os
 import subprocess
 import tempfile
-from telotract.tract_detector import count_telomeric_bp, outward_tail
+from telotract.tract_detector import cap_status_for, count_telomeric_bp, outward_tail
 
 
 def find_sequence_overlap(seq1, seq2, min_overlap=500, min_identity=0.95):
@@ -142,7 +142,7 @@ def find_maximal_read_supported_tract(read_sequences, anchor_seq, terminus, moti
 
 
 def materialise_satellite_scaffold(card, chrom, terminus, motif, rev_motif,
-                                   gap_size=0, nominal_cap_bp=800,
+                                   gap_size=0,
                                    scaffold_seq="", tip_seq="",
                                    bam_path=None, policy=None):
     """Materialise a gapless scaffold bridging a satellite array to a distal telomeric cap.
@@ -153,7 +153,6 @@ def materialise_satellite_scaffold(card, chrom, terminus, motif, rev_motif,
     evidence = card.get("evidence", {}) or {}
     supporting_reads = evidence.get("supporting_reads") or []
     read_count = len(supporting_reads) if isinstance(supporting_reads, list) else int(supporting_reads or 0)
-    tract_bp = int(evidence.get("telomeric_tract_bp") or nominal_cap_bp)
 
     # Respect curation policy
     if policy is None:
@@ -188,7 +187,6 @@ def materialise_satellite_scaffold(card, chrom, terminus, motif, rev_motif,
         card_gap = 0
 
     # 2. Distal Telomeric Cap & Maximal Tract Extension
-    cap_motif = rev_motif if terminus == "5p" else motif
     best_read_tract = None
 
     if bam_path and supporting_reads:
@@ -202,35 +200,33 @@ def materialise_satellite_scaffold(card, chrom, terminus, motif, rev_motif,
                 read_seqs, anchor_candidate, terminus, motif, rev_motif
             )
 
+    # Only read-supported tracts cap the end. Without one, the satellite scaffold contributes its own
+    # sequence and the end counts as capped only if that sequence carries a terminal tract (#185).
     if best_read_tract:
         best_qname, cap_seq, telo_len = best_read_tract
         cap_source = f"read {best_qname} ({telo_len:,} bp maximal tract)"
+        gap_seq = "N" * card_gap
     else:
-        custom_cap = evidence.get("telomeric_cap_seq")
-        if custom_cap:
-            cap_seq = custom_cap.upper()
-        else:
-            repeat_count = max(15, tract_bp // len(cap_motif))
-            cap_seq = cap_motif * repeat_count
-        telo_len = count_telomeric_bp(cap_seq, motif, rev_motif)
-        cap_source = f"junction consensus ({telo_len:,} bp tract)"
-
-    gap_seq = "N" * card_gap
+        cap_seq = ""
+        telo_len = count_telomeric_bp(scaff, motif, rev_motif)
+        cap_source = "no read-supported tract"
+        gap_seq = ""
+        card_gap = 0
 
     if terminus == "5p":
         # 5' extension is prepended before coordinate 0:
         # [distal_cap] + [gap_seq] + [scaffold_seq] -> [assembly start]
-        if scaff:
-            net_seq = cap_seq + gap_seq + scaff
-        else:
-            net_seq = cap_seq + gap_seq
+        net_seq = cap_seq + gap_seq + scaff
     else:
         # 3' extension is appended after chrom_len:
         # [assembly end] -> [scaffold_seq] + [gap_seq] + [distal_cap]
-        if scaff:
-            net_seq = scaff + gap_seq + cap_seq
-        else:
-            net_seq = gap_seq + cap_seq
+        net_seq = scaff + gap_seq + cap_seq
+
+    if best_read_tract:
+        status = "RESOLVED_BY_SATELLITE_SCAFFOLD"
+    else:
+        status, _ = cap_status_for("RESOLVED_BY_SATELLITE_SCAFFOLD", net_seq, motif, rev_motif,
+                                   min_repeats=15, terminus=terminus)
 
     added_len = len(net_seq)
     non_telo = added_len - telo_len
@@ -240,13 +236,13 @@ def materialise_satellite_scaffold(card, chrom, terminus, motif, rev_motif,
     gap_msg = "gapless (0 Ns)" if card_gap == 0 else f"{card_gap} bp scaffolding gap"
 
     notes = (
-        f"Scaffolded unbridgeable satellite repeat array to authentic terminal telomere cap "
+        f"Scaffolded satellite repeat array toward terminal telomere "
         f"({gap_msg}; {overlap_msg}supported by {read_count} reads; "
         f"{scaff_msg}{telo_len:,} bp canonical telomere via {cap_source})"
     )
 
     return {
-        "status": "RESOLVED_BY_SATELLITE_SCAFFOLD",
+        "status": status,
         "net_seq": net_seq,
         "added_len": added_len,
         "telo_len": telo_len,

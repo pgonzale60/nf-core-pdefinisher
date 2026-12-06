@@ -490,8 +490,9 @@ def run_self_test():
         }
     }
     scaff_res = materialise_satellite_scaffold(dummy_card, "chr1", "5p", "TTAGGC", "GCCTAA", gap_size=100)
-    assert scaff_res["status"] == "RESOLVED_BY_SATELLITE_SCAFFOLD"
-    assert scaff_res["net_seq"].endswith("N" * 100)
+    assert scaff_res["status"] == "EXTENDED_SUBTELOMERE_ONLY"
+    assert scaff_res["net_seq"] == ""
+    assert scaff_res["telo_len"] == 0
     assert scaff_res["read_count"] == 3
 
     # Test 1-step walker information-gain / valency gate
@@ -864,36 +865,6 @@ def main():
                             profile_hits=profile_hits)
                         if materialised:
                             net_seq = materialised["net_seq"]
-                            card_evidence = card.get("evidence", {}) or {}
-                            distal_tract_bp = safe_int(card_evidence.get("distal_telomere_tract_bp", 0))
-                            distal_cl_id = card_evidence.get("distal_cluster_id")
-                            distal_reads = safe_int(card_evidence.get("distal_cluster_reads", 0))
-                            is_unresolved_repeat = bool(card_evidence.get("unresolved_repeat_gap", False))
-
-                            cap_motif = rev_motif if terminus == "5p" else motif
-                            existing_tract = terminal_tract_region(
-                                net_seq, motif, rev_motif, terminus, min_repeats=min_telo_repeats)[0]
-
-                            added_overhang = 0
-                            if distal_tract_bp > 0:
-                                overhang_needed = max(0, distal_tract_bp - existing_tract)
-                                if overhang_needed > 0:
-                                    repeats_to_add = max(15, overhang_needed // len(cap_motif))
-                                    overhang_seq = cap_motif * repeats_to_add
-                                    added_overhang = len(overhang_seq)
-                                    if is_unresolved_repeat:
-                                        gap_seq = "N" * 100
-                                        if terminus == "5p":
-                                            net_seq = overhang_seq + gap_seq + net_seq
-                                        else:
-                                            net_seq = net_seq + gap_seq + overhang_seq
-                                        added_overhang += 100
-                                    else:
-                                        if terminus == "5p":
-                                            net_seq = overhang_seq + net_seq
-                                        else:
-                                            net_seq = net_seq + overhang_seq
-
                             ext_fa, added_len, telo_len, non_telo = write_extension_fasta(
                                 outdir, term_id, "tip_unitig_ext",
                                 f"unitig_id={materialised['unitig_id']} from=EXTEND_FROM_OVERHANG",
@@ -903,13 +874,12 @@ def main():
                                 terminus=terminus)
                             telomere_lengths.append((chrom, terminus, tip_status,
                                                      materialised["unitig_id"], tract_bp, telo_len))
-                            notes_cluster = f" + distal cap {distal_cl_id} ({added_overhang} bp overhang, {distal_reads} reads)" if distal_tract_bp > 0 and added_overhang > 0 else ""
                             manifest_rows.append([
                                 chrom, terminus, tip_status,
                                 f"Unitig_{materialised['unitig_id']}",
                                 added_len, telo_len, non_telo, ext_fa,
                                 f"EXTEND_FROM_OVERHANG: used unitig Module 2 endorsed for this end ({added_len} bp of "
-                                f"{materialised['unitig_len']} bp; {telo_len} bp canonical telomere; terminal tract {tract_bp} bp{notes_cluster})"
+                                f"{materialised['unitig_len']} bp; {telo_len} bp canonical telomere; terminal tract {tract_bp} bp)"
                             ])
                             continue
                         if why:
@@ -1017,35 +987,6 @@ def main():
                     net_seq = materialised["net_seq"] if materialised else ""
                     unitig_seq = materialised["unitig_seq"] if materialised else ""
                     if net_seq:
-                        distal_tract_bp = safe_int(card_evidence.get("distal_telomere_tract_bp", 0))
-                        distal_cl_id = card_evidence.get("distal_cluster_id")
-                        distal_reads = safe_int(card_evidence.get("distal_cluster_reads", 0))
-                        is_unresolved_repeat = bool(card_evidence.get("unresolved_repeat_gap", False))
-
-                        cap_motif = rev_motif if terminus == "5p" else motif
-                        existing_tract = terminal_tract_region(
-                            net_seq, motif, rev_motif, terminus, min_repeats=min_telo_repeats)[0]
-
-                        added_overhang = 0
-                        if distal_tract_bp > 0:
-                            overhang_needed = max(0, distal_tract_bp - existing_tract)
-                            if overhang_needed > 0:
-                                repeats_to_add = max(15, overhang_needed // len(cap_motif))
-                                overhang_seq = cap_motif * repeats_to_add
-                                added_overhang = len(overhang_seq)
-                                if is_unresolved_repeat:
-                                    gap_seq = "N" * 100
-                                    if terminus == "5p":
-                                        net_seq = overhang_seq + gap_seq + net_seq
-                                    else:
-                                        net_seq = net_seq + gap_seq + overhang_seq
-                                    added_overhang += 100
-                                else:
-                                    if terminus == "5p":
-                                        net_seq = overhang_seq + net_seq
-                                    else:
-                                        net_seq = net_seq + overhang_seq
-
                         ext_fa, added_len, telo_len, non_telo = write_extension_fasta(
                             outdir, term_id, "unitig_cap",
                             f"unitig_id={unitig_id} unitig_len={len(unitig_seq)} region={region.get('q_start', '?')}-{region.get('q_end', '?')}",
@@ -1054,12 +995,11 @@ def main():
                                                               rev_motif, min_telo_repeats,
                                                               terminus=terminus)
                         telomere_lengths.append((chrom, terminus, cap_status, unitig_id, tract_bp, telo_len))
-                        notes_cluster = f" + distal cap {distal_cl_id} ({added_overhang} bp overhang, {distal_reads} reads)" if distal_tract_bp > 0 and added_overhang > 0 else ""
                         manifest_rows.append([
                             chrom, terminus, cap_status, f"Unitig_{unitig_id}",
                             added_len, telo_len, non_telo, ext_fa,
                             f"Capped: outboard {added_len} bp of unitig {unitig_id} ({telo_len} bp canonical telomere, "
-                            f"{non_telo} bp non-telomeric; terminal tract {tract_bp} bp{notes_cluster})"
+                            f"{non_telo} bp non-telomeric; terminal tract {tract_bp} bp)"
                         ])
                         continue
                     else:
