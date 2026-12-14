@@ -14,10 +14,7 @@ First software release of nf-core/pdefinisher.
 - Reviewed graph recipes and approved HiFi gap patches can contribute to the same delivery. Both delivery routes publish identified mitochondrial sequence separately (#141).
 - The `test` profile exercises a synthetic assembly and indexed BAM. The `test_full` profile uses a checksummed DF5120 validation bundle and can compare fresh deliverables to the frozen example (#138).
 - `DELFIES` publishes `breakpoint_foci__S2G.tsv`; `PDE_IDENTIFYPUTATIVEGRS` builds breakpoints from its per-strand support instead of the collapsed `breakpoint_locations.bed`, so reciprocal micro-GRS cuts are kept (#37).
-- `recon_motif.nf`: entry running `PDE_RECONNAISSANCE` and `PDE_MOTIF_DISCOVERY` (GRS, DELFIES, MEME/FIMO) without assembly surgery, evaluation or validation (#27).
-- `PDE_MOTIF_DISCOVERY`: core grid and auxiliary stage synced from `nf-core-cbmdiscovery` (SSOT-driven radii/widths, header-derived distal background, `REJECTED_TELOMERIC_ECHO` filter); aux telomere repeat taken from `meta.telomere_repeat` (#31).
 - Per-species publishing now writes to `<species>/analysis/<assembly_name>/pdefinisher/<dir>`; new optional samplesheet column `assembly_name`, required when `per_species_outdir` is set (#35).
-- `recon_motif.nf` is the standalone recon + motif entry (assembly + BAM in; mosdepth outputs, CBM motifs and DELFIES S2G out); the reconnaissance core now runs `MOSDEPTHCLASS` and no longer runs `SOFTCLIPENDS`, and mosdepth outputs are published (#70).
 - Per-locus graph closure approvals (`graph_approvals` samplesheet column) bound to the reference, primary GFA, and recipe; approved closures supersede overlapping BAM end edits while approved HiFi gap patches keep their liftover checks (#127).
 - `--auto_approve` delivers graph rows in one pass: it drafts a finish-scaffold recipe, per-end closure approvals and HiFi patch approvals that still pass every existing veto, and records them with per-item decisions in `graph_evidence/evidence/` for replay. A finish scaffold that reaches one telomere still contributes that end; this needs the `gfapdefinisher` container `sha256:2cc79397…` (gfapdefinisher #89) (#160).
 - Closure approvals accept a `resolved` graph end (finish path already reaching its telomeric unitig) without spanning molecules when the approved port is that end's horizon port, so `--auto_approve` delivers scaffold-continuous ends from the graph; a graph end placed on several curated ends no longer blocks the end placed there alone; telomere checks in auto mode now require a canonical tract at the tip instead of scattered motif copies (#164).
@@ -33,6 +30,8 @@ First software release of nf-core/pdefinisher.
 ### Removed
 
 - `CURATIONSYNTHESIS`, `CURATION_RESOLUTION` (`TARGETEDGAPASSEMBLY`, `TELOMEREWALKER`, `RDNACASSETTERESOLVER`, `TRANSCHROMOSOMALLINKRESOLVER`), `ASSEMBLY_SURGERY` (`CURATIONAGPGENERATOR`), `CURATION_EVALUATION`, `CURATION_VALIDATION` and `PDE_CURATED_VALIDATION`, with their module-only helpers (`BGZIPFASTA`, `FILTERCHROMOSOMES`, `HIFIASM`, `SNIFFLES`, `EXTRACTGAPEVIDENCE`, `EXTRACTRDNAREADS`, `ASMFORMATQC`, `RAGTAG_AGPCHECK`, `MODDOTPLOT`). They wrote motif-repeat telomere caps, templated rDNA and consensus gap patches. The `--skip_validation`, `--hifiasm_args` and `--minimap2_align_args` parameters, the blueprint and TSV-contract schemas, and the `blueprint_*`, `scorecard_*`, `validation_*`, `curated_bam`, `curation_audit` and segregated-FASTA outputs are gone (#188, #185).
+
+- Breakpoint motif discovery: `PDE_MOTIF_DISCOVERY` (`MEMECOREGRID`, `PDEMOTIFPROFILER`, `BIPARTITEPROFILER`, `FIMO`, `DELFIESBREAKWINDOWS`), `PDE_RECONNAISSANCE_CORE`, the `recon_motif.nf` entry, `conf/cbm_params.json` and the `--run_motif_discovery` and `--fimo_pvalue_threshold` parameters (#188).
 
 ### Fixed
 

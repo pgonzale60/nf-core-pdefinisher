@@ -38,14 +38,6 @@
   - `take:` *(none)*
   - `emit:` *(none)*
 
-#### `workflows/recon_motif.nf`
-- **Includes:**
-  - `PDE_RECONNAISSANCE_CORE` from `../subworkflows/local/pde_reconnaissance_core/main`
-  - `PDE_MOTIF_DISCOVERY` from `../subworkflows/local/pde_motif_discovery/main`
-- **Workflow `RECON_MOTIF_PIPELINE`:**
-  - `take:` *(none)*
-  - `emit:` *(none)*
-
 ### 1.2 Local Subworkflows (`subworkflows/local/*/main.nf`)
 
 #### `subworkflows/local/graph_ont_alignment/main.nf`
@@ -72,17 +64,6 @@
   - `take:` *(none)*
   - `emit:` *(none)*
 
-#### `subworkflows/local/pde_motif_discovery/main.nf`
-- **Includes:**
-  - `DELFIESBREAKWINDOWS` from `../../../modules/local/delfiesbreakwindows/main`
-  - `MEMECOREGRID` from `../../../modules/local/memecoregrid/main`
-  - `BIPARTITEPROFILER` from `../../../modules/local/bipartiteprofiler/main`
-  - `FIMO` from `../../../modules/local/fimo/main`
-  - `PDEMOTIFPROFILER` from `../../../modules/local/pdemotifprofiler/main`
-- **Workflow `PDE_MOTIF_DISCOVERY`:**
-  - `take:` *(none)*
-  - `emit:` *(none)*
-
 #### `subworkflows/local/pde_reconnaissance/main.nf`
 - **Includes:**
   - `DELFIES` from `../../../modules/local/delfies/main`
@@ -99,21 +80,6 @@
   - `SEGMENTQUANTIZED` from `../../../modules/local/segmentquantized/main`
   - `TELOCLIP_EXTRACT` from `../../../modules/local/teloclip/extract/main`
 - **Workflow `PDE_RECONNAISSANCE`:**
-  - `take:` *(none)*
-  - `emit:` *(none)*
-
-#### `subworkflows/local/pde_reconnaissance_core/main.nf`
-- **Includes:**
-  - `RED` from `../../../modules/local/red/main`
-  - `DELFIES` from `../../../modules/local/delfies/main`
-  - `MOSDEPTH` from `../../../modules/nf-core/mosdepth/main`
-  - `IDENTIFYPUTATIVEGRS` from `../../../modules/local/identifyputativegrs/main`
-  - `MOSDEPTHQUANTIZE` from `../../../modules/local/mosdepthquantize/main`
-  - `MOSDEPTHCLASS` from `../../../modules/local/mosdepthclass/main`
-  - `GFASTATSGAPS` from `../../../modules/local/gfastatsgaps/main`
-  - `BARRNAP` from `../../../modules/local/barrnap/main`
-  - `SEGMENTQUANTIZED` from `../../../modules/local/segmentquantized/main`
-- **Workflow `PDE_RECONNAISSANCE_CORE`:**
   - `take:` *(none)*
   - `emit:` *(none)*
 
@@ -135,23 +101,18 @@
 | Process | File | Inputs (`input:`) | Outputs (`output:`) |
 | :--- | :--- | :--- | :--- |
 | `BARRNAP` | `modules/local/barrnap/main.nf` | `tuple val(meta), path(fasta), val(dbname)` | `tuple val(meta), path("*.gff"), emit: gff`<br>`tuple val("${task.process}"), val('barrnap'), val('0.9'), emit: versions_barrnap, topic: versions` |
-| `BIPARTITEPROFILER` | `modules/local/bipartiteprofiler/main.nf` | `tuple val(meta), path(break_windows_fasta), path(best_core_motif), path(census_json), path(core_metrics_json), path(best_background)` | `tuple val(meta), path("*.best_auxiliary_motif.meme") , emit: best_auxiliary_motif`<br>`tuple val(meta), path("*.bipartite_spacing_summary.tsv") , emit: bipartite_spacing_tsv`<br>`tuple val(meta), path("*.cbm_discovery_report.md") , emit: discovery_report_md`<br>`tuple val(meta), path("*.core_masked.fasta") , emit: masked_fasta`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python`<br>`tuple val("${task.process}"), val('meme') , eval("meme -version"), topic: versions, emit: versions_meme` |
 | `CURATIONSUMMARY` | `modules/local/curationsummary/main.nf` | `tuple val(meta), path(scorecards), path(assessments), path(validations)` | `tuple val(meta), path("*.curation_summary.md"), emit: summary_md`<br>`tuple val(meta), path("*.curation_summary.tsv"), emit: summary_tsv`<br>`tuple val(meta), path("*.curation_summary.json"), emit: summary_json`<br>`tuple val("${task.process}"), val('python'), val('3.10.4'), emit: versions_summary, topic: versions` |
 | `DELFIES` | `modules/local/delfies/main.nf` | `tuple val(meta), path(assembly), path(bam), path(bai)` | `tuple val(meta), path("*.breakpoint_locations.bed") , emit: bed`<br>`tuple val(meta), path("*.breakpoint_sequences.fasta"), emit: fasta, optional: true`<br>`tuple val(meta), path("*.breakpoint_foci__S2G.tsv"), emit: foci_s2g`<br>`tuple val("${task.process}"), val('delfies'), eval("delfies --version \| sed 's/delfies, version //'"), topic: versions, emit: versions_delfies` |
-| `DELFIESBREAKWINDOWS` | `modules/local/delfiesbreakwindows/main.nf` | `tuple val(meta), path(s2g_tsv), path(pde_segments_bed), path(assembly)` | `tuple val(meta), path("*.breakwindows.bed"), emit: bed`<br>`tuple val(meta), path("*.breakwindows.fa") , emit: fasta`<br>`tuple val(meta), path("*.census.json") , emit: census_json`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python` |
 | `EXTRACTTELOMERICREADS` | `modules/local/extracttelomericreads/main.nf` | `tuple val(meta), path(bam), path(bai)`<br>`val telomere_repeat` | `tuple val(meta), path("*.telomeric_reads.fastq.gz"), emit: reads`<br>`tuple val("${task.process}"), val('samtools'), eval("samtools --version \| head -n 1 \| sed 's/samtools //'"), topic: versions, emit: versions_samtools`<br>`tuple val("${task.process}"), val('bbmap'), eval('bbversion.sh'), topic: versions, emit: versions_bbmap` |
-| `FIMO` | `modules/local/fimo/main.nf` | `tuple val(meta), path(motif_meme), path(assembly)`<br>`val pvalue_thresh` | `tuple val(meta), path("*.fimo_genome_hits.tsv"), emit: tsv`<br>`tuple val(meta), path("*_fimo_out") , emit: outdir`<br>`tuple val("${task.process}"), val('fimo'), eval("fimo -version 2>&1 \| head -n 1 \| sed 's/.*version //'"), topic: versions, emit: versions_fimo` |
 | `FISHTELOMERICREADS` | `modules/local/fishtelomericreads/main.nf` | `tuple val(meta), path(reads), val(telomere_repeat)`<br>`val seed_copies`<br>`val max_k`<br>`val hdist`<br>`val bam_exclude_flags` | `tuple val(meta), path("${prefix}.broad_telomeric_reads.fasta.gz"), emit: reads`<br>`tuple val(meta), path("${prefix}.input_headers.sam"), emit: headers`<br>`tuple val(meta), path("${prefix}.fishing.log"), emit: log`<br>`tuple val("${task.process}"), val('samtools'), eval("samtools --version \| head -n 1 \| sed 's/samtools //'"), topic: versions, emit: versions_samtools`<br>`tuple val("${task.process}"), val('bbmap'), eval("bbduk.sh --version 2>&1 \| head -n 1 \| sed 's/BBMap version //'"), topic: versions, emit: versions_bbmap` |
 | `GFAPDEFINISHER` | `modules/local/gfapdefinisher/main.nf` | `tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),`<br>`path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(raw_ont_paf, stageAs: 'raw_ont_alignment.paf'),`<br>`path(ont_reads), path(hifi_reads), path(recipe),`<br>`path(hifi_patch_approvals), path(graph_approvals), path(bam_evidence), path(gap_patches, stageAs: 'hifi_gap_payloads'),`<br>`path(walker_extensions, stageAs: 'walker_extensions'), path(rdna_cassettes, stageAs: 'rdna_cassettes')`<br>`path handoff_script`<br>`path package_script`<br>`path edit_plan_script`<br>`path hifi_patch_script`<br>`path gap_edit_script`<br>`path assessment_lib`<br>`path auto_approve_script`<br>`path read_fallback_script`<br>`path duplication_audit_script`<br>`path auto_approve_policy`<br>`val executable`<br>`val auto_approve` | `tuple val(meta), path("${meta.id}.curated.fasta*"), optional: true, emit: curated_fasta`<br>`tuple val(meta), path("${meta.id}.curated.agp"), optional: true, emit: curated_agp`<br>`tuple val(meta), path("${meta.id}.components.fasta"), optional: true, emit: components_fasta`<br>`tuple val(meta), path("${meta.id}.mitochondrial.fasta"), optional: true, emit: mitochondrial_fasta`<br>`tuple val(meta), path('graph_evidence'), emit: evidence`<br>`tuple val(meta), path("${meta.id}.final_assembly_assessment.json"), optional: true, emit: assessment` |
 | `GFASTATSGAPS` | `modules/local/gfastatsgaps/main.nf` | `tuple val(meta), path(assembly)` | `tuple val(meta), path("*.gaps.bed"), emit: gaps_bed`<br>`tuple val("${task.process}"), val('gfastats'), eval("gfastats --version 2>&1 \| sed '1!d;s/.* //'"), topic: versions, emit: versions_gfastats` |
 | `GFATOFASTA` | `modules/local/gfatofasta/main.nf` | `tuple val(meta), path(gfa)` | `tuple val(meta), path("${prefix}.unitigs.fasta"), emit: fasta`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python` |
 | `IDENTIFYPUTATIVEGRS` | `modules/local/identifyputativegrs/main.nf` | `tuple val(meta), path(assembly)`<br>`tuple val(meta2), path(breakpoint_foci)`<br>`tuple val(meta3), path(regions_bed)`<br>`tuple val(meta4), path(red_bed)`<br>`val chromosomes` | `tuple val(meta), path("*.first_pass_segments.bed") , emit: bed`<br>`tuple val(meta), path("*.grs_summary.tsv") , emit: summary`<br>`tuple val(meta), path("*.core_coverage.tsv") , emit: core_coverage_tsv`<br>`tuple val(meta), path("*.core_coverage.txt") , emit: core_coverage`<br>`tuple val(meta), path("*.delfies_breakpoints.tsv") , emit: breakpoints_tsv`<br>`tuple val("${task.process}"), val('python'), val('3.10'), emit: versions_identifyputativegrs, topic: versions` |
-| `MEMECOREGRID` | `modules/local/memecoregrid/main.nf` | `tuple val(meta), path(break_windows_fasta)` | `tuple val(meta), path("*.best_core_motif.meme") , emit: best_core_motif`<br>`tuple val(meta), path("*.core_grid_summary.tsv") , emit: grid_summary_tsv`<br>`tuple val(meta), path("*.core_motif_metrics.json"), emit: motif_metrics_json`<br>`tuple val(meta), path("*.best_background.bfile") , emit: best_background`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python`<br>`tuple val("${task.process}"), val('meme') , eval("meme -version"), topic: versions, emit: versions_meme` |
 | `MINIMAP2_ALIGN` | `modules/local/minimap2/align/main.nf` | `tuple val(meta), path(reads)`<br>`tuple val(meta2), path(reference)`<br>`val bam_format`<br>`val bam_index_extension`<br>`val cigar_paf_format`<br>`val cigar_bam`<br>`val bed_bool` | `tuple val(meta), path("*.paf") , optional: true, emit: paf`<br>`tuple val(meta), path("*.bam") , optional: true, emit: bam`<br>`tuple val(meta), path("*.bed") , optional: true, emit: bed`<br>`tuple val(meta), path("*.bam.${bam_index_extension}"), optional: true, emit: index`<br>`tuple val("${task.process}"), val("minimap2"), eval("minimap2 --version"), topic: versions, emit: versions_minimap2` |
 | `MOSDEPTHCLASS` | `modules/local/mosdepthclass/main.nf` | `tuple val(meta), path(bam), path(bai)`<br>`tuple val(meta2), path(segments_bed)` | `tuple val(meta), path("*.class.regions.bed.gz") , emit: class_regions_bed`<br>`tuple val(meta), path("*.class.regions.bed.gz.csi") , emit: class_regions_csi`<br>`tuple val("${task.process}"), val('mosdepth'), eval("mosdepth --version \| sed 's/mosdepth //g'"), topic: versions, emit: versions_mosdepth`<br>`tuple val("${task.process}"), val('gzip'), eval("gzip -V 2>&1 \| sed 's/gzip \\([0-9.]*\\).*/\\1/;q'"), topic: versions, emit: versions_gzip` |
 | `MOSDEPTHQUANTIZE` | `modules/local/mosdepthquantize/main.nf` | `tuple val(meta), path(bam), path(bai)`<br>`tuple val(meta2), path(red_bed)`<br>`tuple val(meta3), path(core_coverage_tsv)` | `tuple val(meta), path("*.quantized.red_masked.bed"), emit: quantized_bed`<br>`tuple val("${task.process}"), val('mosdepth'), eval("mosdepth --version \| sed 's/mosdepth //g'"), topic: versions, emit: versions_mosdepth`<br>`tuple val("${task.process}"), val('gzip'), eval("gzip -V 2>&1 \| sed 's/gzip \\([0-9.]*\\).*/\\1/;q'"), topic: versions, emit: versions_gzip` |
 | `NCRFTELOMERES` | `modules/local/ncrftelomeres/main.nf` | `tuple val(meta), path(reads), val(telomere_repeat)`<br>`val ncrf_scoring`<br>`val ncrf_min_length`<br>`val ncrf_max_noise` | `tuple val(meta), path("${prefix}.telomeric_repeats.ncrf_summary.tsv.gz"), emit: summary`<br>`tuple val(meta), path("${prefix}.telomeric_repeats.ncrf.txt.gz"), emit: raw`<br>`tuple val("${task.process}"), val('ncrf'), eval("NCRF --version 2>&1 \| head -n 1 \| awk '{print \$NF}'"), topic: versions, emit: versions_ncrf` |
-| `PDEMOTIFPROFILER` | `modules/local/pdemotifprofiler/main.nf` | `tuple val(meta), path(fimo_tsv), path(breakpoints_bed), path(pde_segments_bed)`<br>`val flank_tolerance` | `tuple val(meta), path("*.fimo_annotated_hits.tsv") , emit: annotated_hits`<br>`tuple val(meta), path("*.motif_distribution_summary.tsv"), emit: summary_tsv`<br>`tuple val(meta), path("*.motif_distribution_report.md") , emit: report_md`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python` |
 | `RACON_CONSENSUS` | `modules/local/racon/main.nf` | `tuple val(meta), path(prefixes), path(assigned_paf), path(representatives)` | `tuple val(meta), path("consensus.fasta"), emit: consensus`<br>`tuple val("${task.process}"), val('racon'), eval("racon --version 2>&1 \| sed 's/^v//'"), topic: versions, emit: versions_racon` |
 | `RED` | `modules/local/red/main.nf` | `tuple val(meta), path(fasta)` | `tuple val(meta), path("*.bed"), emit: bed`<br>`tuple val("${task.process}"), val('red'), val('2018.09.10'), emit: versions_red, topic: versions` |
 | `SEGMENTQUANTIZED` | `modules/local/segmentquantized/main.nf` | `tuple val(meta), path(summary_tsv)`<br>`tuple val(meta2), path(barrnap_gff)`<br>`tuple val(meta3), path(gaps_bed)`<br>`tuple val(meta4), path(red_bed)`<br>`tuple val(meta5), path(regions_bed)`<br>`tuple val(meta6), path(breakpoints_tsv)`<br>`val chromosomes` | `tuple val(meta), path("*.pde_segments.bed"), emit: bed`<br>`tuple val(meta), path("*.final.grs_summary.tsv"), emit: summary`<br>`tuple val(meta), path("*.fissions.tsv"), emit: fissions`<br>`tuple val("${task.process}"), val('python'), val('3.10'), emit: versions_segmentquantized, topic: versions` |
@@ -163,66 +124,6 @@
 | `TIARA` | `modules/local/tiara/main.nf` | `tuple val(meta), path(fasta)` | `tuple val(meta), path("${prefix}.tiara.txt"), emit: classifications`<br>`tuple val("${task.process}"), val('tiara'), eval("tiara --version 2>&1 \| awk '{print \$NF}'"), topic: versions, emit: versions_tiara` |
 
 ## 2. Python Module AST Symbol Table
-
-### `modules/local/bipartiteprofiler/resources/usr/bin/cbm_bipartite_profiler.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `parse_args` | `function` | `L40-L56` | `def parse_args()` | — |
-| `build_higher_order_markov_bg` | `function` | `L59-L91` | `def build_higher_order_markov_bg(fasta_file: str \| Path, out_bg: Path) -> Path` | Build higher-order Markov background from distal flanking arms outside [-excl_r..+excl_r]. |
-| `main` | `function` | `L94-L302` | `def main()` | — |
-
-### `modules/local/bipartiteprofiler/resources/usr/lib/bipartite/__init__.py`
-*(No top-level functions or classes defined.)*
-
-### `modules/local/bipartiteprofiler/resources/usr/lib/bipartite/aux_grid.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `parse_aux_meme_results` | `function` | `L39-L133` | `def parse_aux_meme_results(txt_path: str \| Path, center_pos: int=SSOT['max_soma_flank_len']) -> dict[str, Any] \| None` | Parse secondary MEME search results. |
-| `_run_single_aux_condition` | `function` | `L136-L187` | `def _run_single_aux_condition(meme_bin: str \| None, cond: dict[str, Any], masked_fa_str: str, cond_dir_str: str, bfile: str \| None=None) -> dict[str, Any] \| None` | Run MEME for a single auxiliary condition and parse metrics. |
-| `_revcomp` | `function` | `L190-L192` | `def _revcomp(seq: str) -> str` | — |
-| `is_core_echo` | `function` | `L195-L202` | `def is_core_echo(aux_consensus: str, core_consensus: str) -> bool` | Return True if aux_consensus is a substring/superstring of core_consensus or its revcomp. |
-| `detect_tandem_repeats` | `function` | `L205-L226` | `def detect_tandem_repeats(seq: str, min_period: int=2, max_period: int=10, min_copies: float=2.0, min_identity: float=0.85) -> tuple[bool, int, float]` | Detect if sequence is a tandem repeat using lagged self-comparison. |
-| `extract_motif_n_from_meme` | `function` | `L229-L271` | `def extract_motif_n_from_meme(meme_txt_path: Path \| str, motif_num: int, output_aux_meme: Path \| str) -> dict[str, Any] \| None` | Extract secondary or tertiary motif from multi-motif MEME text output. |
-| `is_telomeric_repeat_echo` | `function` | `L274-L320` | `def is_telomeric_repeat_echo(consensus: str, repeat: str=SSOT['telomere_repeat']) -> tuple[bool, float]` | Check if motif consensus is a telomeric repeat echo (>=50% exact 6-mers or >=70% in-phase 1-mismatch coverage). |
-| `score_auxiliary_candidate` | `function` | `L323-L371` | `def score_auxiliary_candidate(cand: dict[str, Any] \| None, total_sequences: int=1, telomere_repeat: str=SSOT['telomere_repeat']) -> float` | Compute composite score for an auxiliary motif candidate without proximity bias. |
-| `run_localized_auxiliary_meme` | `function` | `L374-L481` | `def run_localized_auxiliary_meme(sliced_fasta: str \| Path, out_dir: str \| Path, bfile: str \| None=None, nmotifs: int=3, minw: int=6, maxw: int=30, mod: str='zoops', revcomp: bool=True, core_consensus: str='', total_sequences: int=1, telomere_repeat: str=SSOT['telomere_repeat']) -> tuple[dict[str, Any] \| None, list[dict[str, Any]]]` | Execute single targeted localized MEME command on sliced FASTA and evaluate auxiliary candidate motifs. |
-| `run_auxiliary_grid` | `function` | `L484-L545` | `def run_auxiliary_grid(masked_fasta: str \| Path, out_dir: str \| Path, bfile: str \| None=None, threads: int=1) -> tuple[dict[str, Any] \| None, list[dict[str, Any]]]` | Execute auxiliary grid search across 16 conditions on core-masked FASTA. |
-
-### `modules/local/bipartiteprofiler/resources/usr/lib/bipartite/masker.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `load_soma_len_map` | `function` | `L15-L62` | `def load_soma_len_map(fasta_path: str \| Path, default: int \| None=None) -> dict[str, int]` | Map clean sequence name to soma_len from FASTA header (fallback to seq midpoint or SSOT). |
-| `slice_window_at_radius` | `function` | `L65-L84` | `def slice_window_at_radius(seq: str, radius: int, pos0: int) -> tuple[str, int]` | Slice sequence to [-radius .. +radius] around pos0. |
-| `write_sliced_fasta` | `function` | `L87-L107` | `def write_sliced_fasta(raw_seqs: dict[str, str], soma_lens: dict[str, int], radius: int, output_fasta: str \| Path) -> tuple[dict[str, str], dict[str, int]]` | Slice sequences to radius and write FASTA with embedded soma_len. |
-| `load_fasta_dict` | `function` | `L110-L132` | `def load_fasta_dict(fasta_path: str \| Path) -> dict[str, str]` | Load FASTA into dict: header -> sequence. |
-| `has_motifs` | `function` | `L135-L143` | `def has_motifs(meme_file: str \| Path) -> bool` | Check if MEME file contains at least one MOTIF definition. |
-| `run_fimo` | `function` | `L146-L202` | `def run_fimo(meme_file: str \| Path, fasta_file: str \| Path, out_dir: str \| Path, threshold: float=SSOT['fimo_core_threshold']) -> list[dict[str, Any]]` | Execute FIMO to find motif occurrences passing threshold. |
-| `mask_sequences_with_hits` | `function` | `L205-L223` | `def mask_sequences_with_hits(seq_dict: dict[str, str], hits: list[dict[str, Any]]) -> dict[str, str]` | Mask hits with 'N' in each sequence. |
-| `mask_core_motifs` | `function` | `L226-L244` | `def mask_core_motifs(core_meme: str \| Path, fasta_file: str \| Path, output_masked_fasta: str \| Path, fimo_out_dir: str \| Path, threshold: float=SSOT['fimo_core_threshold']) -> tuple[dict[str, str], list[dict[str, Any]]]` | Run FIMO with core motif on FASTA, mask instances with N, and save masked FASTA. |
-
-### `modules/local/bipartiteprofiler/resources/usr/lib/bipartite/reporter.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `generate_cbm_discovery_report` | `function` | `L9-L111` | `def generate_cbm_discovery_report(sample_id: str, census_json_path: str \| Path, core_metrics_json_path: str \| Path, best_aux_motif: dict[str, Any] \| None, bipartite_summary: dict[str, Any], output_report_md: str \| Path)` | Generate comprehensive cbm_discovery_report.md markdown summary. |
-
-### `modules/local/bipartiteprofiler/resources/usr/lib/bipartite/spacing.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `calculate_edge_to_edge_spacer` | `function` | `L12-L23` | `def calculate_edge_to_edge_spacer(c_start: int, c_stop: int, p_start: int, p_stop: int) -> tuple[int, str]` | Calculate edge-to-edge spacer distance and location type. |
-| `detect_homotypic_bipartite` | `function` | `L26-L114` | `def detect_homotypic_bipartite(core_hits: list[dict[str, Any]], seq_names: list[str], min_fraction: float=0.3, max_spacer_iqr: float=25.0) -> tuple[bool, dict[str, Any]]` | Detect if sequences consistently harbor >= 2 core motif sites at conserved relative distance. |
-| `profile_bipartite_spacing` | `function` | `L117-L409` | `def profile_bipartite_spacing(seq_names: list[str], core_hits_by_seq: dict[str, list[dict[str, Any]]], aux_hits_by_seq: dict[str, list[dict[str, Any]]] \| None=None, pos0_coord: int \| dict[str, int]=SSOT['max_soma_flank_len'], architecture: str \| None=None) -> tuple[list[dict[str, Any]], dict[str, Any]]` | Profile inter-motif edge-to-edge spacers, relative strand, and cleavage offsets. |
-| `write_spacing_tsv` | `function` | `L412-L434` | `def write_spacing_tsv(rows: list[dict[str, Any]], output_tsv: str \| Path)` | Write bipartite spacing details to TSV. |
-
-### `modules/local/bipartiteprofiler/resources/usr/lib/cbm_defaults.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `load_ssot_params` | `function` | `L42-L52` | `def load_ssot_params() -> dict` | Load canonical parameters from conf/cbm_params.json if accessible, else synced SSOT. |
 
 ### `modules/local/curationevaluator/resources/usr/lib/final_assessment.py`
 
@@ -258,27 +159,6 @@
 | `render_validation_summary_section` | `function` | `L895-L934` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
 | `main` | `function` | `L937-L1008` | `def main()` | — |
 
-### `modules/local/delfiesbreakwindows/resources/usr/bin/pde_delfies_break_windows.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `open_text` | `function` | `L47-L48` | `def open_text(path)` | — |
-| `load_sites` | `function` | `L51-L67` | `def load_sites(s2g_tsv)` | Return {(contig, pos): (fwd, rev)} with duplicate rows summed. |
-| `load_segments` | `function` | `L70-L83` | `def load_segments(segments_bed)` | Return {contig: sorted [(start, end, label)]}. |
-| `_is_grs` | `function` | `L86-L87` | `def _is_grs(label)` | — |
-| `_is_core` | `function` | `L90-L91` | `def _is_core(label)` | — |
-| `find_borders` | `function` | `L94-L105` | `def find_borders(segs)` | Return {contig: sorted border positions} where core and GRS meet. |
-| `near_border` | `function` | `L108-L122` | `def near_border(borders, contig, pos)` | True if pos lies within BORDER_TOL_BP of a border on contig. |
-| `read_fasta` | `function` | `L125-L141` | `def read_fasta(path)` | — |
-| `site_score` | `function` | `L144-L145` | `def site_score(fwd, rev)` | — |
-| `is_balanced` | `function` | `L148-L150` | `def is_balanced(fwd, rev)` | — |
-| `support_floor` | `function` | `L153-L155` | `def support_floor(sites)` | — |
-| `call_sites` | `function` | `L158-L169` | `def call_sites(sites, borders)` | Return ({contig: {pos: kind}}, kept_sites) for fissions and border break sites. |
-| `cluster` | `function` | `L172-L180` | `def cluster(positions)` | Group sorted positions where consecutive gaps are < MERGE_BP. |
-| `window_for` | `function` | `L183-L190` | `def window_for(group, contig_len)` | — |
-| `build` | `function` | `L193-L235` | `def build(s2g_tsv, segments_bed, assembly, prefix)` | — |
-| `main` | `function` | `L238-L252` | `def main()` | — |
-
 ### `modules/local/identifyputativegrs/resources/usr/bin/pde_identify_grs.py`
 
 | Symbol | Kind | Lines | Signature | Summary |
@@ -302,63 +182,6 @@
 | `write_breakpoints_tsv` | `function` | `L521-L529` | `def write_breakpoints_tsv(path, clustered_by_chr)` | Clustered DELFIES breakpoints, one row each, for the quantized-depth segmenter. |
 | `classify_unplaced` | `function` | `L532-L541` | `def classify_unplaced(chrom, length, raw_drops, repeats, rules)` | Non-chromosomal scaffold: repeat-aware call; uncertain when fully repetitive or coverage-dropped. |
 | `main` | `function` | `L544-L751` | `def main()` | — |
-
-### `modules/local/memecoregrid/resources/usr/bin/cbm_meme_core_grid.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `parse_args` | `function` | `L19-L54` | `def parse_args()` | — |
-| `main` | `function` | `L57-L82` | `def main()` | — |
-
-### `modules/local/memecoregrid/resources/usr/lib/cbm_defaults.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `load_ssot_params` | `function` | `L42-L52` | `def load_ssot_params() -> dict` | Load canonical parameters from conf/cbm_params.json if accessible, else synced SSOT. |
-
-### `modules/local/memecoregrid/resources/usr/lib/memegrid/__init__.py`
-*(No top-level functions or classes defined.)*
-
-### `modules/local/memecoregrid/resources/usr/lib/memegrid/evaluator.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `calculate_consensus_entropy` | `function` | `L13-L25` | `def calculate_consensus_entropy(consensus: str) -> float` | Calculate Shannon entropy (in bits) across the characters of a consensus sequence. |
-| `_revcomp` | `function` | `L28-L30` | `def _revcomp(seq: str) -> str` | — |
-| `is_telomeric_repeat_echo` | `function` | `L33-L80` | `def is_telomeric_repeat_echo(consensus: str, repeat: str=SSOT['telomere_repeat']) -> tuple[bool, float]` | Check if motif consensus is a telomeric repeat echo (>=50% exact 6-mers or >=70% in-phase 1-mismatch coverage). |
-| `detect_tandem_repeats` | `function` | `L83-L128` | `def detect_tandem_repeats(seq: str, min_period: int=2, max_period: int=10, min_copies: float=2.0, min_identity: float=0.85, target_unit: str \| None=None) -> tuple[bool, int \| None, str \| None]` | Detects tandem periodic repeats via lagged self-comparison. |
-| `is_tandem_repeat_motif` | `function` | `L131-L146` | `def is_tandem_repeat_motif(consensus: str, min_period: int=2, max_period: int=10, min_copies: float=2.0, min_identity: float=0.85) -> bool` | Check whether consensus sequence has tandem repeating periodicity (e.g. 2-10 bp repeats >= 2 copies). |
-| `evaluate_meme_motif` | `function` | `L149-L216` | `def evaluate_meme_motif(consensus: str, width: int, mean_ic: float, occupancy: float, pos_iqr: float, median_offset: float, evalue: float, site_density: float=1.0, telomere_repeat: str=SSOT['telomere_repeat'], proximity_decay_bp: float \| None=None, max_density_credit: float \| None=None) -> dict[str, Any]` | Evaluate motif quality, rejection criteria, and compute composite score. |
-| `parse_meme_txt` | `function` | `L219-L356` | `def parse_meme_txt(txt_path: str \| Path, radius: int, total_sequences: int=1, telomere_repeat: str=SSOT['telomere_repeat']) -> dict[str, Any] \| None` | Parse MEME text output and compute comprehensive motif metrics. |
-
-### `modules/local/memecoregrid/resources/usr/lib/memegrid/grid_runner.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `generate_grid_conditions` | `function` | `L21-L37` | `def generate_grid_conditions(radii: list[int] \| None=None) -> list[dict[str, Any]]` | Generate parameter combinations across radius, model, strand, and width ranges. |
-| `build_distal_flank_markov_backgrounds` | `function` | `L40-L92` | `def build_distal_flank_markov_backgrounds(break_windows_fasta: str \| Path, output_dir: Path) -> tuple[list[int], dict[int, str]]` | Build candidate Markov backgrounds (m=0,1,2,3) from distal flanking arms outside [-excl_r..+excl_r]. |
-| `_run_single_condition` | `function` | `L95-L157` | `def _run_single_condition(meme_bin: str, cond: dict[str, Any], r_fa_str: str, cond_dir_str: str, total_seqs: int) -> dict[str, Any] \| None` | Run MEME for a single condition and parse metrics. |
-| `run_meme_grid` | `function` | `L160-L309` | `def run_meme_grid(break_windows_fasta: str \| Path, output_dir: str \| Path, radii: list[int] \| None=None, threads: int=1) -> tuple[dict[str, Any] \| None, list[dict[str, Any]]]` | Execute 3-phase hierarchical MEME parameter grid search. |
-| `export_grid_outputs` | `function` | `L312-L363` | `def export_grid_outputs(best_motif: dict[str, Any] \| None, grid_results: list[dict[str, Any]], output_meme: str \| Path, summary_tsv: str \| Path, metrics_json: str \| Path, output_background: str \| Path \| None=None)` | Save best_core_motif.meme, core_grid_summary.tsv, core_motif_metrics.json, and best_background.bfile. |
-
-### `modules/local/memecoregrid/resources/usr/lib/memegrid/slicer.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `load_fasta` | `function` | `L8-L29` | `def load_fasta(fasta_path: str \| Path) -> list[tuple[str, str]]` | Load FASTA into a list of (header, sequence) tuples. |
-| `extract_soma_len_from_header` | `function` | `L32-L39` | `def extract_soma_len_from_header(header: str, default: int \| None=None) -> int` | Extract soma_len from FASTA header if present, else fallback to default or SSOT. |
-| `_revcomp` | `function` | `L42-L44` | `def _revcomp(seq: str) -> str` | — |
-| `mask_residual_telomeric_tracts` | `function` | `L47-L90` | `def mask_residual_telomeric_tracts(seq: str, center_soma_len: int=SSOT['max_soma_flank_len'], repeat: str=SSOT['telomere_repeat']) -> str` | Mask residual tandem (TTAGGC)2+ tracts (>=10 bp exact or 1-mismatch dimer) except [-6..+6] around pos0. |
-| `slice_window_at_radius` | `function` | `L93-L112` | `def slice_window_at_radius(seq: str, radius: int, center_soma_len: int=SSOT['max_soma_flank_len'], repeat: str=SSOT['telomere_repeat']) -> str` | Slice sequence centered at boundary between somatic and germline flank. |
-| `write_sliced_fasta` | `function` | `L115-L138` | `def write_sliced_fasta(records: list[tuple[str, str]], radius: int, output_path: str \| Path, center_soma_len: int \| None=None) -> int` | Write sliced records to output_path. Returns count of written records. |
-
-### `modules/local/pdemotifprofiler/resources/usr/bin/pde_motif_profiler.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `parse_breakpoints` | `function` | `L24-L48` | `def parse_breakpoints(bed_path, flank_tolerance=500)` | Load breakpoints and build tolerance intervals. |
-| `parse_segments` | `function` | `L51-L67` | `def parse_segments(bed_path)` | Load PDE core vs GRS segmentation. |
-| `main` | `function` | `L70-L284` | `def main()` | — |
 
 ### `modules/local/segmentquantized/resources/usr/bin/pde_segment_quantized.py`
 
