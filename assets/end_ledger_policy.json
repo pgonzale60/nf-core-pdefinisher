@@ -1,0 +1,21 @@
+{
+  "min_tract_repeats": 30,
+  "tract_detect_min_repeats": 8,
+  "tract_min_run_units": 3,
+  "tract_join_gap_bp": 12,
+  "min_flank_bp": 1000,
+  "min_mapq": 20,
+  "somatic_cluster_min_reads": 15,
+  "min_reads_beyond_somatic": 2,
+  "crossing_min_beyond_bp": 200,
+  "cluster_window_bp": 100,
+  "tip_window_bp": 5000,
+  "tract_offset_max_bp": 20000,
+  "intervening_min_bp": 200,
+  "foldback_window_bp": 20000,
+  "frozen_tip_scan_bp": 3000,
+  "frozen_tip_max_offset_bp": 50,
+  "arm_coverage_window_bp": 5000,
+  "port_evidence_kinds": ["satellite", "exclusion", "port"],
+  "max_listed_reads": 50
+}

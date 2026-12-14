@@ -216,6 +216,7 @@
 | `CURATIONVALIDATION` | `modules/local/curationvalidation/main.nf` | `tuple val(meta), path(audit), path(agp), path(sniffles_vcf), path(sniffles_tbi), path(bam), path(bai)` | `tuple val(meta), path("*.curation_validation.json"), emit: validation_json`<br>`tuple val(meta), path("*.curation_validation.md") , emit: validation_md`<br>`tuple val("${task.process}"), val('python'), val('3.10.4'), topic: versions, emit: versions_python`<br>`tuple val("${task.process}"), val('pysam'), val('0.23.3'), topic: versions, emit: versions_pysam` |
 | `DELFIES` | `modules/local/delfies/main.nf` | `tuple val(meta), path(assembly), path(bam), path(bai)` | `tuple val(meta), path("*.breakpoint_locations.bed") , emit: bed`<br>`tuple val(meta), path("*.breakpoint_sequences.fasta"), emit: fasta, optional: true`<br>`tuple val(meta), path("*.breakpoint_foci__S2G.tsv"), emit: foci_s2g`<br>`tuple val("${task.process}"), val('delfies'), eval("delfies --version \| sed 's/delfies, version //'"), topic: versions, emit: versions_delfies` |
 | `DELFIESBREAKWINDOWS` | `modules/local/delfiesbreakwindows/main.nf` | `tuple val(meta), path(s2g_tsv), path(pde_segments_bed), path(assembly)` | `tuple val(meta), path("*.breakwindows.bed"), emit: bed`<br>`tuple val(meta), path("*.breakwindows.fa") , emit: fasta`<br>`tuple val(meta), path("*.census.json") , emit: census_json`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python` |
+| `ENDLEDGER` | `modules/local/endledger/main.nf` | `tuple val(meta), path(assembly), path(tract_reads), path(hifi_paf), path(ont_paf), path(unitigs), path(unitig_paf), path(port_evidence)`<br>`path policy`<br>`val telomere_repeat` | `tuple val(meta), path("${prefix}.end_ledger.tsv"), emit: ledger`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python` |
 | `EXTRACTGAPEVIDENCE` | `modules/local/extractgapevidence/main.nf` | `tuple val(meta), path(assembly), path(bam), path(bai), path(sniffles_vcf)` | `tuple val(meta), path("*.gaps.bed"), emit: gaps_bed`<br>`tuple val(meta), path("*.gap_evidence.json"), emit: gap_evidence_json`<br>`tuple val("${task.process}"), val('python'), val('3.10.4'), topic: versions, emit: versions_python`<br>`tuple val("${task.process}"), val('pysam'), val('0.23.3'), topic: versions, emit: versions_pysam` |
 | `EXTRACTRDNAREADS` | `modules/local/extractrdnareads/main.nf` | `tuple val(meta), path(gff)`<br>`tuple val(meta2), path(bam), path(bai)`<br>`val flank_bp` | `tuple val(meta), path("*.rdna_reads.fastq.gz"), emit: reads`<br>`tuple val(meta), path("*.rdna_regions.bed") , emit: bed`<br>`tuple val("${task.process}"), val('samtools'), val('1.20'), emit: versions_extractrdnareads, topic: versions` |
 | `EXTRACTTELOMERICREADS` | `modules/local/extracttelomericreads/main.nf` | `tuple val(meta), path(bam), path(bai)`<br>`val telomere_repeat` | `tuple val(meta), path("*.telomeric_reads.fastq.gz"), emit: reads`<br>`tuple val("${task.process}"), val('samtools'), eval("samtools --version \| head -n 1 \| sed 's/samtools //'"), topic: versions, emit: versions_samtools`<br>`tuple val("${task.process}"), val('bbmap'), eval('bbversion.sh'), topic: versions, emit: versions_bbmap` |
@@ -595,6 +596,42 @@
 | `window_for` | `function` | `L183-L190` | `def window_for(group, contig_len)` | — |
 | `build` | `function` | `L193-L235` | `def build(s2g_tsv, segments_bed, assembly, prefix)` | — |
 | `main` | `function` | `L238-L252` | `def main()` | — |
+
+### `modules/local/endledger/resources/usr/bin/pde_end_ledger.py`
+
+| Symbol | Kind | Lines | Signature | Summary |
+| :--- | :--- | :--- | :--- | :--- |
+| `revcomp` | `function` | `L35-L36` | `def revcomp(seq)` | — |
+| `opener` | `function` | `L39-L40` | `def opener(path, mode='rt')` | — |
+| `read_sequences` | `function` | `L43-L68` | `def read_sequences(path)` | FASTA or FASTQ (optionally gzipped) -> {name: upper-case sequence}. |
+| `one_mismatch_kmers` | `function` | `L73-L82` | `def one_mismatch_kmers(motif)` | — |
+| `TractFinder` | `class` | `L85-L113` | `class TractFinder` | — |
+| `TractFinder.__init__` | `method` | `L86-L91` | `def TractFinder.__init__(self, motif, policy)` | — |
+| `TractFinder.runs` | `method` | `L93-L113` | `def TractFinder.runs(self, seg)` | [(start, end, repeats)] of canonical (<=1 mismatch per unit) tracts in seg, merged across short gaps. |
+| `Aln` | `class` | `L118-L124` | `class Aln` | — |
+| `Aln.__init__` | `method` | `L121-L124` | `def Aln.__init__(self, f, label)` | — |
+| `parse_paf` | `function` | `L127-L142` | `def parse_paf(path, label, lengths)` | Primary-type records only (tp:A:S/I skipped). Appends qlen to `lengths` for the length distribution. |
+| `outward_dir` | `function` | `L147-L149` | `def outward_dir(aln, end)` | +1 if the outward direction runs along increasing read coordinates. |
+| `tip_distance` | `function` | `L152-L154` | `def tip_distance(aln, end)` | Outward end of the alignment relative to the chromosome tip (<=0 inside, >0 beyond). |
+| `Molecule` | `class` | `L157-L162` | `class Molecule` | One record's evidence at one end: where its non-telomeric extension stops and any tract after it. |
+| `Molecule.anchored` | `method` | `L161-L162` | `def Molecule.anchored(self, policy)` | — |
+| `analyse_record` | `function` | `L165-L213` | `def analyse_record(aln, end, seq, records_by_read, finder, policy, source)` | Evaluate one anchor record at `end`. Returns a Molecule, or None if the outward clip is chimeric. |
+| `tip_records` | `function` | `L216-L220` | `def tip_records(alns_by_chrom, chrom, tlen, end, policy)` | — |
+| `best_molecules` | `function` | `L223-L239` | `def best_molecules(alns_by_chrom, chrom, tlen, end, seqs, records_by_read, finder, policy, source)` | One Molecule per read: foldback anchor preferred, else the outermost anchored record. |
+| `cluster_by_cut` | `function` | `L242-L249` | `def cluster_by_cut(mols, window)` | — |
+| `arm_depth` | `function` | `L252-L268` | `def arm_depth(alns_by_chrom, chrom, tlen, end, site, policy)` | Mean molecule depth in the arm window proximal to the anchor of the site. |
+| `frac_long` | `function` | `L271-L274` | `def frac_long(lengths, needed)` | — |
+| `fmt_slice` | `function` | `L277-L278` | `def fmt_slice(kind, rec, lo, hi, strand)` | — |
+| `frozen_tip` | `function` | `L283-L300` | `def frozen_tip(seq, end, finder, policy)` | Terminal tract on the frozen chromosome end: (repeats, start, end) in chromosome coords, or None. |
+| `blank_row` | `function` | `L303-L310` | `def blank_row(sample, chrom, end, commands)` | — |
+| `anchor_text` | `function` | `L313-L316` | `def anchor_text(m)` | — |
+| `list_ids` | `function` | `L319-L323` | `def list_ids(ids, limit)` | — |
+| `ladder_end` | `function` | `L326-L467` | `def ladder_end(ctx, chrom, end)` | — |
+| `load_ports` | `function` | `L470-L479` | `def load_ports(path, policy)` | — |
+| `index_alns` | `function` | `L482-L487` | `def index_alns(records)` | — |
+| `build_context` | `function` | `L490-L513` | `def build_context(args)` | — |
+| `chromosome_list` | `function` | `L516-L521` | `def chromosome_list(arg, assembly)` | — |
+| `main` | `function` | `L524-L546` | `def main(argv=None)` | — |
 
 ### `modules/local/extractgapevidence/resources/usr/bin/pde_extract_gap_evidence.py`
 

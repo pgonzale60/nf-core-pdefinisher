@@ -1,0 +1,8 @@
+sample	chrom	end	call	rdna_gap	terminal_structure	notes
+S1	I	5p	CAP	no	linear	.
+S1	I	3p	CAP	yes	linear	.
+S1	II	5p	CAP	no	palindrome	.
+S1	II	3p	OPEN	no	.	.
+S1	III	5p	PROVISIONAL	no	.	.
+S1	III	3p	SATELLITE_PORT	no	.	.
+S1	IV	5p	CAP	no	inverted_dup	.
