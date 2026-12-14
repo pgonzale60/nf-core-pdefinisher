@@ -1,28 +1,20 @@
-"""Apply curation-manifest gap edits (inversions and excisions) to a graph delivery.
+"""Propose curation-manifest gap edits (inversions and excisions) for owner review.
 
 The BAM route turns INVERT_AND_STITCH, CLOSE_GAP_COLINEAR, EXCISE_DUMMY_GAP and EXCISE_OVERLAP_ARTIFACT
-cards into AGP edits (pde_generate_agp.py). This is the same geometry for the graph route: the edit
-is cut out of the curated reference with flanking sequence and located in the delivery by that sequence alone,
-so any region a graph closure, finish scaffold or earlier patch already changed no longer matches and is withheld.
+cards into edits. The graph route never applies them: each card is checked against the curated reference
+(an internal gap with unique flanking sequence) and written to recipe_proposals.json, to be applied only through a
+reviewed recipe with `gfapdefinisher curate`.
 """
 
 import csv
 import json
 import re
 
-from approved_hifi_patches import reference_layout
-from package_reviewed_assembly import assembly_intervals, read_fasta, sha256
+from package_reviewed_assembly import read_fasta, reverse_complement, sha256
 
-COMPLEMENT = str.maketrans("ACGTacgt", "TGCAtgca")
 EXCISIONS = {"EXCISE_DUMMY_GAP": "EXCISE_DUMMY_GAP", "EXCISE_GAP": "EXCISE_DUMMY_GAP",
              "CLOSE_GAP_COLINEAR": "CLOSE_GAP_COLINEAR"}
 ENGINE_EXCISIONS = ("EXCISE_OVERLAP_ARTIFACT", "EXCISE_DUMMY_GAP")
-CLASSES = ("INVERT_AND_STITCH", "CLOSE_GAP_COLINEAR", "EXCISE_DUMMY_GAP", "EXCISE_OVERLAP_ARTIFACT")
-REMOVABLE_GAPS = ("unknown", "source_gap")
-
-
-def reverse_complement(sequence):
-    return sequence.translate(COMPLEMENT)[::-1]
 
 
 def coordinate(card, name):
@@ -124,7 +116,7 @@ def occurrences(targets, pattern, strand, found):
 
 
 def locate(item, reference, targets, policy):
-    """Find the edit's reference span, with its flanks, exactly once in the delivery; return its delivered span."""
+    """Find the edit span with its flanks exactly once in the targets; return its placement."""
     seq, a, b = reference[item["record"]], item["start"], item["end"]
     left = seq[max(0, a - policy["flank_bp"]):a]
     left = left[left.rfind("N") + 1:]
@@ -154,152 +146,25 @@ def locate(item, reference, targets, policy):
     return {"record": record, "strand": strand, "start": start, "end": start + len(inner), "inversion": block}, None
 
 
-def slice_parts(parts, a, b):
-    pieces = []
-    for part in parts:
-        left, right = max(a, part["start"]), min(b, part["end"])
-        if left < right:
-            piece = {**part, "start": left, "end": right}
-            if "gap" not in part:
-                piece["source_start"] = part["source_start"] + left - part["start"]
-                piece["source_end"] = piece["source_start"] + right - left
-            pieces.append(piece)
-    return pieces
-
-
-def judge_layout(placement, parts, reference):
-    """Only unclassified gaps may be dropped; an inverted block may only carry reference sequence."""
-    block = placement["inversion"]
-    for piece in slice_parts(parts, placement["start"], placement["end"]):
-        if block and block[0] <= piece["start"] and piece["end"] <= block[1]:
-            if "gap" not in piece and (piece["source"] != "reference" or piece["record"] not in reference):
-                return "inverted_block_has_non_reference_parts"
-        elif "gap" in piece and piece["gap"] not in REMOVABLE_GAPS:
-            return "protected_or_inexact_gap"
-    return None
-
-
-def flipped(pieces, reference):
-    inverted = []
-    for part in reversed(pieces):
-        part = dict(part)
-        if "gap" not in part:
-            length = len(reference[part["record"]])
-            part["source_start"], part["source_end"] = length - part["source_end"], length - part["source_start"]
-            part["strand"] = "+" if part["strand"] == "-" else "-"
-        inverted.append(part)
-    return inverted
-
-
-def build_record(sequence, parts, edits, reference):
-    """The edited record, its plan parts and each edit's delivered interval (edits sorted, disjoint)."""
-    segments, cursor = [], 0
-    for edit in edits:
-        segments.append((cursor, edit["placement"]["start"], False, None))
-        block = edit["placement"]["inversion"]
-        if block:
-            segments.append((*block, True, edit))
-        else:
-            segments.append((edit["placement"]["start"], edit["placement"]["start"], False, edit))
-        cursor = edit["placement"]["end"]
-    segments.append((cursor, len(sequence), False, None))
-    sequences, layout, offset = [], [], 0
-    for start, end, invert, edit in segments:
-        if edit is not None:
-            edit["final_interval"] = {"record": edit["placement"]["record"], "start": offset,
-                                      "end": offset + (end - start)}
-        if start == end:
-            continue
-        piece = reverse_complement(sequence[start:end]) if invert else sequence[start:end]
-        pieces = slice_parts(parts, start, end)
-        for part in flipped(pieces, reference) if invert else pieces:
-            width = part["end"] - part["start"]
-            layout.append({**part, "start": offset, "end": offset + width})
-            offset += width
-        sequences.append(piece)
-    return "".join(sequences), layout
-
-
-def write_fasta(records, path):
-    with path.open("w") as handle:
-        for record, seq in records.items():
-            handle.write(f">{record}\n")
-            for start in range(0, len(seq), 60):
-                handle.write(seq[start:start + 60] + "\n")
-
-
-def apply_gap_edits(reference_path, base, plan_path, manifests, policy, blocked, work, evidence):
-    """Return the delivery FASTA, its plan and one row per card edit with its status and reason."""
+def propose_gap_edits(reference_path, manifests, settings):
+    """One row per inversion or excision card: `proposed` when it is a well-anchored internal gap edit, else `unsupported`."""
     items = candidates(manifests)
     if not items:
-        return base, plan_path, []
-    settings = policy["gap_edits"]
-    reference_digest = sha256(reference_path)
+        return []
     reference = {name: seq.upper() for name, seq in read_fasta(reference_path)}
-    base_records = dict(read_fasta(base))
-    targets = {name: seq.upper() for name, seq in base_records.items()}
-    if plan_path:
-        layout = json.loads(plan_path.read_text())
-    elif sha256(base) == reference_digest:
-        layout = reference_layout(base_records, reference_digest)
-    else:
-        raise ValueError("A delivery that is not the curated reference needs its assembly plan to take gap edits")
-    rows, placed = [], []
+    rows = []
     for item in sorted(items, key=lambda item: item["id"]):
         row = {"id": item["id"], "action": item["action"], "card_action": item["card_action"],
                "record": item["record"], "reference_start": item["start"], "reference_end": item["end"],
-               "status": "withheld"}
-        rows.append(row)
-        if not settings["classes"].get(item["action"], False):
-            row["reason"] = "class_disabled_by_policy"
-        elif item["id"] in blocked:
-            row["reason"] = "superseded_by_approved_graph_closure"
-        elif item["record"] not in reference:
-            row["reason"] = "record_not_in_curated_reference"
-        elif reason := check_reference(item, reference, settings):
-            row["reason"] = reason
+               "reference_sha256": sha256(reference_path)}
+        if item["record"] not in reference:
+            reason = "record_not_in_curated_reference"
         else:
-            placement, reason = locate(item, reference, targets, settings)
+            reason = check_reference(item, reference, settings)
             if not reason:
-                reason = judge_layout(placement, layout["objects"][item["record"]]["parts"], reference)
-            row["reason"] = reason
-            if not reason:
-                placed.append({"item": item, "row": row, "placement": placement})
+                _, reason = locate(item, reference, reference, settings)
         if "overlap_kmer_fraction" in item:
             row["overlap_kmer_fraction"] = item["overlap_kmer_fraction"]
-    by_record = {}
-    for edit in sorted(placed, key=lambda e: (e["placement"]["record"], e["placement"]["start"])):
-        chosen = by_record.setdefault(edit["placement"]["record"], [])
-        if chosen and edit["placement"]["start"] < chosen[-1]["placement"]["end"]:
-            edit["row"]["reason"] = "overlaps_another_gap_edit"
-        else:
-            chosen.append(edit)
-    applied = [edit for chosen in by_record.values() for edit in chosen]
-    if applied:
-        records = {}
-        for record, sequence in base_records.items():
-            if record in by_record:
-                parts = layout["objects"][record]["parts"]
-                records[record], layout["objects"][record]["parts"] = build_record(
-                    sequence, parts, by_record[record], reference)
-                list(assembly_intervals(records[record].upper(), layout["objects"][record]["parts"]))
-            else:
-                records[record] = sequence
-        for edit in applied:
-            row, placement = edit["row"], edit["placement"]
-            block = placement["inversion"]
-            row.update(status="applied", reason="approved_gap_edit_unique_flanks", strand=placement["strand"],
-                       final_interval=edit["final_interval"],
-                       removed_bp=(placement["end"] - placement["start"]) - (block[1] - block[0] if block else 0),
-                       inverted_bp=block[1] - block[0] if block else 0)
-        selected = work / "gap_edited_assembly.fa"
-        write_fasta(records, selected)
-        layout["fasta_sha256"] = sha256(selected)
-        layout["sources"].setdefault("reference", reference_digest)
-        edited_plan = work / "gap_edited_assembly_plan.json"
-        edited_plan.write_text(json.dumps(layout, indent=2) + "\n")
-    else:
-        selected, edited_plan = base, plan_path
-    (evidence / "gap_edits.json").write_text(json.dumps({
-        "version": 1, "reference_sha256": reference_digest, "edits": rows}, indent=2) + "\n")
-    return selected, edited_plan, rows
+        rows.append({**row, "status": "unsupported" if reason else "proposed",
+                     "reason": reason or "unique_flanks_in_curated_reference"})
+    return rows

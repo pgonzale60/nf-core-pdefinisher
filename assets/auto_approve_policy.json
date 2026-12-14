@@ -1,44 +1,12 @@
 {
-    "_comment": "Thresholds for --auto_approve drafts. Drafted approvals still pass every closure and patch veto. Settings lean towards proposing joins: a curator can revert a delivered join more easily than recover a missed one.",
+    "_comment": "Decision-ladder thresholds for --auto_approve. An end edit is applied only for a ledger CAP row whose tract has at least min_tract_repeats repeats, with at least min_reads_beyond_somatic molecules beyond any somatic cluster (exactly one is PROVISIONAL) and whose cited read/unitig slice carries min_flank_bp of the chromosome's own tip. min_mapq and somatic_cluster_min_reads are the ladder's anchoring and somatic-cluster thresholds for the evidence stages. Everything else goes to recipe_proposals.json.",
+    "min_tract_repeats": 30,
+    "min_flank_bp": 1000,
     "min_mapq": 20,
-    "min_scaffold_coverage": 0.5,
-    "allowed_statuses": ["unique", "preferred"],
-    "exclude_categories": [],
-    "min_distinguishing_molecules": 1,
-    "anchor_bp": 100,
-    "anchor_step_bp": 50,
-    "max_anchor_attempts": 200,
-    "cap_min_repeats": 3,
-    "recipe": {
-        "gap_bp": 100,
-        "bridge_anchor_bp": 100,
-        "cap_match_bp": 500,
-        "line_width": 60
-    },
-    "fallback": {
-        "_comment": "Read-based fills for ends and rDNA gaps the graph left open. guard_bp of retained sequence must still match the reference; flank_bp locates internal gaps; a fill is withheld when at least max_shared_kmer_fraction of its non-telomeric k-mers already occur within neighbourhood_bp or in graph-sourced sequence on the same record. An applied fill that carries placed_record_fraction of an unplaced record at placed_record_identity places it: the record is removed from the delivery if it claims its own interval of the fill (at most placed_record_overlap of it already claimed by longer placed records). rDNA cassette fills never place records. A telomere-walker fill withheld because its arm-proximal part repeats the arm is joined to the arm at the start of a same-strand overlap (at least trim_min_overlap_bp at trim_min_identity, reaching the fill edge within trim_edge_bp, starting within trim_max_arm_tip_bp of the arm tip), excising the copy and a non-telomeric arm tip, and is applied only if the trimmed fill passes the same checks.",
-        "guard_bp": 1000,
-        "flank_bp": 500,
-        "kmer": 31,
-        "neighbourhood_bp": 100000,
-        "max_shared_kmer_fraction": 0.2,
-        "placed_record_fraction": 0.95,
-        "placed_record_identity": 0.95,
-        "placed_record_overlap": 0.1,
-        "trim_window_bp": 100000,
-        "trim_min_overlap_bp": 500,
-        "trim_min_identity": 0.95,
-        "trim_edge_bp": 500,
-        "trim_max_arm_tip_bp": 5000
-    },
+    "somatic_cluster_min_reads": 15,
+    "min_reads_beyond_somatic": 2,
     "gap_edits": {
-        "_comment": "Internal gap edits from the curation cards, placed by unique flank sequence in the delivery and withheld when a graph closure, finish scaffold or patch changed the region. Switch a class off to leave its gaps open. flank_bp of reference sequence on each side (at least min_flank_bp, stopping at the next gap) must occur with the edited span exactly once in the delivery. An excise-overlap artifact is applied only when at least overlap_min_kmer_fraction of the 31-mers it cuts on one side survive within overlap_slack_bp beyond the other side of the cut.",
-        "classes": {
-            "INVERT_AND_STITCH": true,
-            "CLOSE_GAP_COLINEAR": true,
-            "EXCISE_DUMMY_GAP": true,
-            "EXCISE_OVERLAP_ARTIFACT": true
-        },
+        "_comment": "Checks that decide whether an internal gap edit card is proposed or unsupported; gap edits are never applied automatically. flank_bp of reference sequence on each side (at least min_flank_bp, stopping at the next gap) must occur with the edited span exactly once in the reference. An excise-overlap artifact is proposed only when at least overlap_min_kmer_fraction of the overlap_kmer-mers it cuts on one side survive within overlap_slack_bp beyond the other side of the cut.",
         "flank_bp": 500,
         "min_flank_bp": 100,
         "overlap_kmer": 31,
@@ -46,20 +14,5 @@
         "overlap_slack_bp": 20000,
         "invert_max_bp": 1000000,
         "invert_min_read_fraction": 0.5
-    },
-    "duplication_audit": {
-        "_comment": "Report-only audit of copy-number gains next to edits. Windows of seam_window_bp around every join (plan part boundary or finish-scaffold component junction) and the whole span of every inserted non-graph part are tiled to tile_bp and mapped to the delivery and the input. A run of at least min_bp whose delivered copy number (direct or inverted) exceeds its input copy number and that lies within seam_margin_bp of a join or inside an inserted part is an introduced duplication, attributed to the plan part that supplies it. Positions with at least repeat_family_copies input or delivered copies (repeat families, satellites), terminal telomere tracts, telomere-motif runs and rDNA cassette fills are not flagged. Gains inside one assembled piece away from joins are not audited",
-        "min_bp": 2000,
-        "min_alignment_bp": 1000,
-        "min_identity": 0.9,
-        "preset": "asm10",
-        "merge_gap_bp": 1000,
-        "repeat_family_copies": 6,
-        "max_secondary": 50,
-        "telomere_fraction": 0.5,
-        "seam_margin_bp": 1000,
-        "seam_window_bp": 20000,
-        "tile_bp": 3000,
-        "secondary_ratio": 0.1
     }
 }

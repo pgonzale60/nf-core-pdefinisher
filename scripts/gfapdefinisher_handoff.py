@@ -14,12 +14,9 @@ from collections import defaultdict
 from pathlib import Path
 
 import auto_approve
-from package_reviewed_assembly import append_layout_slice, package, read_fasta, sha256
-from curation_edit_plan import decide, graph_proposals
-from approved_hifi_patches import apply_approved_patches, reference_layout
-from approved_gap_edits import apply_gap_edits
-from read_fallback import apply_read_fallbacks
-from duplication_audit import audit as audit_duplications, load_settings as load_audit_settings
+from package_reviewed_assembly import append_layout_slice, package, read_fasta, reference_layout, reverse_complement, sha256
+from curation_edit_plan import decide
+from gap_edit_proposals import propose_gap_edits
 from final_assessment import assess_final_assembly, end_tsv_lines, read_agp
 
 
@@ -215,7 +212,7 @@ def delivered_fasta(delivery):
     return next(path for path in (delivery / "assembly.fasta", delivery / "assembly.fasta.gz") if path.is_file())
 
 
-def assess_delivery(delivery, chromosomes, motif, min_repeats, out, duplications):
+def assess_delivery(delivery, chromosomes, motif, min_repeats, out):
     """Run the shared final-assembly evaluator over the packaged nuclear FASTA/AGP."""
     fasta = delivered_fasta(delivery)
     sequences = dict(read_fasta(fasta))
@@ -230,13 +227,12 @@ def assess_delivery(delivery, chromosomes, motif, min_repeats, out, duplications
     assessment = assess_final_assembly(
         sequences, read_agp(delivery / "assembly.agp"), chromosomes, motif, min_repeats, evidence, sorted(chromosomes)
     )
-    assessment["introduced_duplications"] = duplications
     (out / "final_assembly_assessment.json").write_text(json.dumps(assessment, indent=2) + "\n")
     (out / "final_assembly_ends.tsv").write_text("\n".join(end_tsv_lines(assessment)) + "\n")
     return assessment
 
 
-def source_records(path, ids):
+def source_records(path, ids, missing_ok=False):
     """Use seqkit to fetch requested records from FASTA or FASTQ without indexing all reads."""
     with tempfile.TemporaryDirectory() as work:
         keys, fasta = Path(work) / "keys", Path(work) / "source.fasta"
@@ -247,9 +243,70 @@ def source_records(path, ids):
             if grep.wait():
                 raise subprocess.CalledProcessError(grep.returncode, grep.args)
         records = dict(read_fasta(fasta))
-        if ids - records.keys():
+        if ids - records.keys() and not missing_ok:
             raise ValueError(f"Missing source records: {sorted(ids - records.keys())}")
         return records
+
+
+def write_fasta(records, path):
+    with path.open("w") as handle:
+        for name, sequence in records.items():
+            handle.write(f">{name}\n")
+            for start in range(0, len(sequence), 60):
+                handle.write(sequence[start:start + 60] + "\n")
+
+
+def oriented_source_slice(sequence, strand, start, end):
+    return (sequence if strand == "+" else reverse_complement(sequence))[start:end]
+
+
+def verify_verbatim(fasta, layout, sources):
+    """Fail unless every base of the FASTA is a recorded source slice or an N gap the plan declares.
+
+    `sources[label][record]` is the sequence behind a plan part; a part's bases must equal its oriented slice.
+    """
+    objects = layout["objects"]
+    for name, sequence in read_fasta(fasta):
+        if name not in objects:
+            raise ValueError(f"Curated record {name} has no source plan")
+        position = 0
+        for part in objects[name]["parts"]:
+            start, end = part["start"], part["end"]
+            if start != position or end <= start or end > len(sequence):
+                raise ValueError(f"Source plan of {name} does not tile the sequence at {start}-{end}")
+            bases = sequence[start:end].upper()
+            if "gap" in part:
+                if bases.strip("N"):
+                    raise ValueError(f"{name}:{start}-{end} is declared an N gap but carries bases")
+            else:
+                source = sources.get(part["source"], {}).get(part["record"])
+                if source is None:
+                    raise ValueError(f"{name}:{start}-{end} cites unavailable source {part['source']}:{part['record']}")
+                cited = oriented_source_slice(source.upper(), part["strand"], part["source_start"], part["source_end"])
+                if bases != cited:
+                    raise ValueError(f"{name}:{start}-{end} is not a verbatim slice of "
+                                     f"{part['source']}:{part['record']}:{part['source_start']}-{part['source_end']}")
+            position = end
+        if position != len(sequence):
+            raise ValueError(f"Source plan of {name} stops at {position} of {len(sequence)} bases")
+
+
+def load_plan_sources(layout, paths, cache):
+    """Fetch the records the plan cites; `cache` holds those already read, per source label."""
+    wanted = defaultdict(set)
+    for obj in layout["objects"].values():
+        for part in obj["parts"]:
+            if "gap" not in part:
+                wanted[part["source"]].add(part["record"])
+    for label, ids in wanted.items():
+        if not paths.get(label):
+            raise ValueError(f"Source plan cites {label}, which was not supplied")
+        have = cache.setdefault(label, {})
+        if label == "reference":
+            have.update(dict(read_fasta(paths[label])))
+        elif missing := ids - have.keys():
+            have.update(source_records(paths[label], missing))
+    return cache
 
 
 def trace_recipe(recipe_path, fasta, sources, evidence_sources, out, finish_agp=None):
@@ -495,43 +552,21 @@ def run_finishing(args, out):
 
         chromosomes = set(args.chromosomes.split(","))
         work = Path(workspace)
-        recipe, closure_path, patch_path = args.recipe, args.graph_approvals, args.hifi_patch_approvals
+        recipe, closure_path = args.recipe, args.graph_approvals
         reviewed, plan, auto = None, None, None
-        sources = dict(primary=args.gfa, raw=args.raw_gfa, finish=scaffolds,
-                       reference=args.curated, ont=args.ont_reads, hifi=args.hifi_reads)
+        sources = {**dict(primary=args.gfa, raw=args.raw_gfa, finish=scaffolds, reference=args.curated,
+                          ont=args.ont_reads, hifi=args.hifi_reads), **graphs}
         finish_agp = graph / "scaffolds.agp"
         if args.auto_approve:
             policy = auto_approve.load_policy(args.auto_approve_policy)
             auto = {"policy_sha256": sha256(args.auto_approve_policy), "decisions": []}
-            if not recipe and finish_agp.is_file():
-                recipe, reviewed = auto_recipe(args, scaffolds, finish_agp, scaffold_paf, chromosomes, policy,
-                                               work, auto["decisions"])
-            auto["recipe"] = "supplied" if args.recipe else ("generated" if recipe else "none")
         if recipe:
             plan = work / "assembly_plan.json"
-            if reviewed is None:
-                reviewed = work / "reviewed.fa"
-                graph_args([args.gfapdefinisher, "curate"], recipe=recipe, reference=args.curated, gfa=args.gfa,
-                           raw_gfa=args.raw_gfa, scaffolds=scaffolds, ont_reads=args.ont_reads,
-                           hifi_reads=args.hifi_reads, out=reviewed)
-            trace_recipe(recipe, reviewed, {**sources, **graphs}, dict(sources, finish_agp=finish_agp),
-                         plan, finish_agp)
-        if auto is not None and recipe and not closure_path:
-            closure_path = work / "graph_closure_approvals.json"
-            reference_records = dict(read_fasta(args.curated))
-            proposals = graph_proposals({name: len(seq) for name, seq in reference_records.items()},
-                                        rows(graph_proposals_path))
-            closures, decisions = auto_approve.closure_approvals(
-                proposals, typed_ends, json.loads(plan.read_text()), reference_records, dict(read_fasta(reviewed)),
-                chromosomes, policy)
-            closure_path.write_text(json.dumps(auto_approve.closure_document(closures, args.curated, args.gfa, recipe),
-                                               indent=2) + "\n")
-            auto["decisions"] += decisions
-        if auto is not None and not patch_path and args.bam_evidence:
-            patch_path = work / "hifi_patch_approvals.json"
-            document, decisions = auto_approve.patch_approvals(args.curated, args.bam_evidence, args.gap_patches)
-            patch_path.write_text(json.dumps(document, indent=2) + "\n")
-            auto["decisions"] += decisions
+            reviewed = work / "reviewed.fa"
+            graph_args([args.gfapdefinisher, "curate"], recipe=recipe, reference=args.curated, gfa=args.gfa,
+                       raw_gfa=args.raw_gfa, scaffolds=scaffolds, ont_reads=args.ont_reads,
+                       hifi_reads=args.hifi_reads, out=reviewed)
+            trace_recipe(recipe, reviewed, sources, dict(sources, finish_agp=finish_agp), plan, finish_agp)
         edit_plan_path = evidence / "curation_edit_plan.json"
         base = decide(args.curated, rows(graph_proposals_path), args.bam_evidence, reviewed, recipe, edit_plan_path,
                       nuclear_chromosomes=chromosomes, closure_approvals=closure_path,
@@ -542,75 +577,53 @@ def run_finishing(args, out):
                                               config["reference_end_window_bp"], work)
         elif reviewed:
             base, plan = retain_reference_records(args.curated, reviewed, plan, work)
-        superseded = {p["evidence"]["card_id"] for p in edit_plan["proposals"]
-                      if p["id"].startswith("bam:patches_manifest.tsv:") and p["decision"] == "superseded"}
-        assembly, plan, patches = apply_approved_patches(
-            args.curated, base, plan, args.bam_evidence, args.gap_patches, patch_path,
-            work, evidence, blocked=superseded,
-        )
-        # Card edits that need no new sequence follow the approved patches, and reads fill only what is left untouched.
-        gap_edits = []
-        if auto is not None and args.bam_evidence:
-            card_blocked = {p["evidence"]["card_id"] for p in edit_plan["proposals"]
-                            if p["source"] == "bam" and p["decision"] == "superseded" and p["evidence"].get("card_id")}
-            assembly, plan, gap_edits = apply_gap_edits(args.curated, assembly, plan, args.bam_evidence, policy,
-                                                        card_blocked, work, evidence)
-            auto["decisions"] += [{"item": "gap_edit", "id": edit["id"],
-                                   "decision": "approved" if edit["status"] == "applied" else "withheld",
-                                   "reason": edit["reason"]} for edit in gap_edits]
-        fallbacks = []
-        if auto is not None and args.bam_evidence:
-            assembly, plan, fallbacks = apply_read_fallbacks(
-                args.curated, assembly, plan, args.bam_evidence, args.walker_extensions, args.rdna_cassettes,
-                edit_plan["graph_closure_approvals"], chromosomes, args.telomere.upper(), policy, work, evidence, args.threads)
-            auto["decisions"] += [{"item": "read_fallback", "id": fill["id"], "decision": fill["status"],
-                                   "reason": fill["reason"]} for fill in fallbacks]
-        if patches or gap_edits or fallbacks or (reviewed and base != reviewed):
+        assembly = base
+        source_cache = {}
+        end_edits = []
+        if auto is not None:
+            ledger_rows = auto_approve.read_ledger(args.end_ledger) if args.end_ledger else []
+            records = dict(read_fasta(assembly))
+            layout = json.loads(plan.read_text()) if plan else reference_layout(records, sha256(args.curated))
+            for label, ids in auto_approve.wanted_records(ledger_rows).items():
+                if sources.get(label):
+                    source_cache[label] = source_records(sources[label], ids, missing_ok=True)
+            fetch = lambda label, record: source_cache.get(label, {}).get(record)
+            end_edits, end_proposals, decisions = auto_approve.apply_end_edits(
+                ledger_rows, records, layout, fetch, args.telomere.upper(), policy)
+            auto["decisions"] += decisions
+            if end_edits:
+                assembly = work / "end_edited_assembly.fa"
+                write_fasta(records, assembly)
+                layout["fasta_sha256"] = sha256(assembly)
+                layout["sources"].update({label: sha256(sources[label]) for label in {e["source"] for e in end_edits}})
+                plan = work / "end_edited_assembly_plan.json"
+                plan.write_text(json.dumps(layout, indent=2) + "\n")
+            gap_proposals = propose_gap_edits(args.curated, args.bam_evidence, policy["gap_edits"]) if args.bam_evidence else []
+            (evidence / "recipe_proposals.json").write_text(json.dumps(
+                auto_approve.proposals_document(args.end_ledger, end_proposals, gap_proposals), indent=2) + "\n")
+        # Final guard: every delivered base is a recorded source slice or a declared N gap.
+        if plan:
+            verify_verbatim(assembly, json.loads(plan.read_text()), load_plan_sources(
+                json.loads(plan.read_text()), sources, source_cache))
+        elif sha256(assembly) != sha256(args.curated):
+            raise ValueError("A delivery that is not the curated reference needs its source plan")
+        if end_edits or (reviewed and base != reviewed):
             edit_plan["delivery_sha256"] = sha256(assembly)
-            edit_plan["hifi_gap_patches"] = patches
-            if gap_edits:
-                edit_plan["gap_edits"] = gap_edits
-            if fallbacks:
-                edit_plan["read_fallbacks"] = fallbacks
-            by_fill = {fill["id"]: fill for fill in fallbacks}
-            by_gap = {patch["gap_id"]: patch for patch in patches}
-            by_card = {edit["id"]: edit for edit in gap_edits}
-            for proposal in edit_plan["proposals"]:
-                edit = by_card.get(proposal["evidence"].get("card_id")) if proposal["source"] == "bam" else None
-                if edit and proposal["decision"] != "superseded" and proposal["kind"] in (edit["card_action"], edit["action"]):
-                    proposal["decision"] = "accepted" if edit["status"] == "applied" else "withheld"
-                    proposal["reason"] = edit["reason"]
-                    continue
-                if fill := by_fill.get(proposal["id"]):
-                    proposal["decision"] = "accepted" if fill["status"] == "applied" else fill["status"]
-                    proposal["reason"] = fill["reason"]
-                    continue
-                if (not proposal["id"].startswith("bam:patches_manifest.tsv:") or proposal["kind"] != "PATCH_GAP_INSERTION"
-                        or proposal["decision"] == "superseded"):
-                    continue
-                patch = by_gap.get(proposal["evidence"]["card_id"])
-                if patch:
-                    proposal["reason"] = patch["reason"]
-                    if patch["status"] == "applied":
-                        proposal["decision"] = "accepted"
-                    elif patch["status"] == "already_present":
-                        proposal["decision"] = "already_present"
+            if end_edits:
+                edit_plan["end_edits"] = end_edits
             edit_plan_path.write_text(json.dumps(edit_plan, sort_keys=True, indent=2) + "\n")
         if closure_path:
             shutil.copyfile(closure_path, evidence / "graph_closure_approvals.json")
-        if patch_path:
-            shutil.copyfile(patch_path, evidence / "hifi_patch_approvals.json")
         if auto is not None:
-            if recipe and not args.recipe:
-                shutil.copyfile(recipe, evidence / "auto_recipe.json")
+            if args.end_ledger:
+                shutil.copyfile(args.end_ledger, evidence / "end_ledger.tsv")
             write_rows(evidence / "auto_approval_decisions.tsv", ["item", "id", "decision", "reason"],
                        auto.pop("decisions"))
             outcomes = edit_plan["graph_closure_approvals"]
             auto.update(closures_accepted=sum(row["status"] == "accepted" for row in outcomes),
                         closures_withheld=sum(row["status"] != "accepted" for row in outcomes),
-                        patches_applied=sum(patch["status"] == "applied" for patch in patches),
-                        gap_edits_applied=sum(edit["status"] == "applied" for edit in gap_edits),
-                        read_fallbacks_applied=sum(fill["status"] == "applied" for fill in fallbacks))
+                        end_edits_applied=len(end_edits), end_edits_proposed=len(end_proposals),
+                        gap_edits_proposed=sum(row["status"] == "proposed" for row in gap_proposals))
         if args.bam_evidence:
             read_evidence = evidence / "bam_resolvers"
             read_evidence.mkdir()
@@ -631,15 +644,11 @@ def run_finishing(args, out):
                         closure_outcomes(json.loads(edit_plan_path.read_text())),
                         evidence / "curated_end_review.tsv")
         if mode != "discovery":
-            duplications = audit_duplications(
-                args.curated, delivered_fasta(delivery), delivery / "assembly_plan.json", edit_plan_path, chromosomes,
-                args.telomere.upper(), load_audit_settings(args.audit_policy), args.threads, evidence,
-                finish_agp if finish_agp.is_file() else None)
-            assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence, duplications)
+            assess_delivery(delivery, chromosomes, args.telomere.upper(), 3, evidence)
         inputs = dict(curated=args.curated, gfa=args.gfa, raw_gfa=args.raw_gfa, recipe=recipe,
                       tiara=args.tiara, barrnap=args.barrnap, ont_paf=args.ont_paf, raw_ont_paf=raw_ont_paf,
                       end_candidates=typed_path if typed_path.is_file() else None,
-                      ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, hifi_patch_approvals=patch_path,
+                      ont_reads=args.ont_reads, hifi_reads=args.hifi_reads, end_ledger=args.end_ledger,
                       graph_approvals=closure_path)
         (out / "inputs.json").write_text(json.dumps({
             "mode": mode,
@@ -651,32 +660,6 @@ def run_finishing(args, out):
         }, indent=2) + "\n")
 
 
-def auto_recipe(args, scaffolds, finish_agp, scaffold_paf, chromosomes, policy, work, decisions):
-    """Draft a finish-scaffold recipe and replay it; drop chromosomes that curate rejects."""
-    recipe, reasons = auto_approve.build_recipe(scaffolds, finish_agp, paf_rows(scaffold_paf), args.curated, args.gfa,
-                                                chromosomes, args.telomere.upper(), policy)
-    path, reviewed = work / "auto_recipe.json", work / "reviewed.fa"
-    while recipe["chromosomes"]:
-        path.write_text(json.dumps(recipe, indent=2) + "\n")
-        result = subprocess.run([args.gfapdefinisher, "curate", "--recipe", path, "--gfa", args.gfa,
-                                 "--scaffolds", scaffolds, "--out", reviewed], text=True, capture_output=True)
-        if result.returncode == 0:
-            recipe["expected_sha256"] = sha256(reviewed)
-            path.write_text(json.dumps(recipe, indent=2) + "\n")
-            break
-        failed = auto_approve.curate_failure_record(recipe, result.stderr)
-        if failed is None:
-            raise RuntimeError(f"gfapdefinisher curate rejected the generated recipe: {result.stderr.strip()}")
-        reasons[failed] = "curate_rejected:" + result.stderr.strip().splitlines()[-1].removeprefix("Curation failed: ")
-        recipe["chromosomes"] = [entry for entry in recipe["chromosomes"] if entry["name"] != failed]
-    included = {entry["name"] for entry in recipe["chromosomes"]}
-    for record in sorted(chromosomes):
-        decisions.append({"item": "recipe_chromosome", "id": record,
-                          "decision": "included" if record in included else "excluded",
-                          "reason": reasons.get(record, "not_in_curated_reference")})
-    return (path, reviewed) if included else (None, None)
-
-
 def delivery_mode(args):
     """Name what the run delivers; discovery runs carry no approval or reviewed recipe to apply."""
     if args.auto_approve:
@@ -685,8 +668,6 @@ def delivery_mode(args):
         return "approved_ends"
     if args.recipe:
         return "reviewed_replay"
-    if args.hifi_patch_approvals:
-        return "approved_patches"
     return "discovery"
 
 
@@ -701,16 +682,11 @@ def main():
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--gfapdefinisher", default="gfapdefinisher")
     parser.add_argument("--bam-evidence", type=Path, nargs="+", default=[])
-    parser.add_argument("--gap-patches", type=Path)
-    parser.add_argument("--walker-extensions", type=Path, help="Telomere walker extension FASTA directory")
-    parser.add_argument("--rdna-cassettes", type=Path, help="rDNA cassette resolver FASTA directory")
-    parser.add_argument("--hifi-patch-approvals", type=Path)
+    parser.add_argument("--end-ledger", type=Path, help="Per-end ledger TSV; --auto-approve applies only its ladder CAP rows")
     parser.add_argument("--graph-approvals", type=Path)
     parser.add_argument("--auto-approve", action="store_true",
-                        help="Draft the missing recipe and approvals from the evidence and deliver in one pass")
+                        help="Apply ledger CAP rows that meet the ladder rule; everything else becomes a proposal")
     parser.add_argument("--auto-approve-policy", type=Path)
-    parser.add_argument("--audit-policy", type=Path, required=True,
-                        help="Policy JSON holding the duplication_audit thresholds")
     args = parser.parse_args()
     if args.outdir.exists():
         parser.error(f"Output already exists: {args.outdir}")
@@ -718,6 +694,8 @@ def main():
         parser.error("--graph-approvals requires --recipe")
     if args.auto_approve and not args.auto_approve_policy:
         parser.error("--auto-approve requires --auto-approve-policy")
+    if args.end_ledger and not args.auto_approve:
+        parser.error("--end-ledger requires --auto-approve")
     if args.raw_ont_paf and not args.raw_gfa:
         parser.error("--raw-ont-paf requires --raw-gfa")
     if args.threads < 1 or not re.fullmatch("[ACGT]+", args.telomere.upper()):

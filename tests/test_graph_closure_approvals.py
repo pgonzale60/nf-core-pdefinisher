@@ -8,11 +8,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from approved_hifi_patches import apply_approved_patches, reverse_complement
 from curation_edit_plan import decide
 from gfapdefinisher_handoff import closure_outcomes, report_delivery, rows, select_approved_ends
-from package_reviewed_assembly import package, read_fasta, sha256
-from test_approved_hifi_patches import fixture
+from package_reviewed_assembly import package, read_fasta, reference_layout, reverse_complement, sha256
 
 MT = "cggaatagtctacgacgagatccccgggatt"
 
@@ -21,13 +19,33 @@ def text_sha(text):
     return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
+def fixture(tmp_path):
+    rng = random.Random(42)
+    anchored = lambda n: "".join(rng.choices("ACGT", k=n))
+    left, right, caps = anchored(40), anchored(40), anchored(32)
+    reference = tmp_path / "reference.fa"
+    reference.write_text(f">I\n{left}NNNN{right}\n")
+    sequence = caps + left + "NNNN" + right
+    base = tmp_path / "graph.fa"
+    base.write_text(f">I\n{sequence}\n")
+    plan = tmp_path / "graph_plan.json"
+    layout = reference_layout({"I": sequence}, sha256(reference))
+    layout["fasta_sha256"] = sha256(base)
+    layout["objects"]["I"]["caps"] = {"5p": {"source": "primary", "record": "cap"}}
+    recipe = tmp_path / "recipe.json"
+    recipe.write_text(json.dumps({"expected_sha256": sha256(base)}))
+    layout["recipe_sha256"] = sha256(recipe)
+    plan.write_text(json.dumps(layout))
+    manifest = tmp_path / "I_patches_manifest.tsv"
+    manifest.write_text("gap_id\tchrom\tgap_start\tgap_end\toutcome\tleft_anchor_len\tright_anchor_len\tpatch_len\tpatch_fasta\n"
+                        "gap1\tI\t40\t44\tPATCH_GAP_INSERTION\t20\t20\t14\t/from/nextflow/work/gap1.fa\n")
+    return reference, base, plan, [manifest], recipe, sequence
+
+
 def scenario(tmp_path):
-    reference, reviewed, plan, manifests, payloads, hifi_approvals, recipe, sequence, patch = fixture(tmp_path)
+    reference, reviewed, plan, manifests, recipe, sequence = fixture(tmp_path)
     with reference.open("a") as handle:
         handle.write(f">scaffold_MT\n{MT}\n")
-    document = json.loads(hifi_approvals.read_text())
-    document["reference_sha256"] = sha256(reference)
-    hifi_approvals.write_text(json.dumps(document))
     ref_I = dict(read_fasta(reference))["I"]
     layout = json.loads(plan.read_text())
     first = layout["objects"]["I"]["parts"][0]
@@ -60,8 +78,8 @@ def scenario(tmp_path):
         }))
 
     write()
-    return dict(reference=reference, reviewed=reviewed, plan=plan, manifests=manifests, payloads=payloads,
-                hifi_approvals=hifi_approvals, recipe=recipe, sequence=sequence, patch=patch, row=row,
+    return dict(reference=reference, reviewed=reviewed, plan=plan, manifests=manifests, recipe=recipe,
+                sequence=sequence, row=row,
                 bam=[blueprint, walker, *manifests], approvals=approvals, graph=graph, write=write)
 
 
@@ -91,7 +109,7 @@ def run_decide(tmp_path, s, row=None, typed=True):
     return json.loads(out.read_text())
 
 
-def test_mixed_graph_closure_and_hifi_patch_deliver_nuclear_and_mitochondrial_outputs(tmp_path):
+def test_approved_graph_closure_delivers_nuclear_and_mitochondrial_outputs(tmp_path):
     s = scenario(tmp_path)
     plan = run_decide(tmp_path, s)
     by_id = {p["id"]: p for p in plan["proposals"]}
@@ -106,19 +124,15 @@ def test_mixed_graph_closure_and_hifi_patch_deliver_nuclear_and_mitochondrial_ou
     assert gap["decision"] == "review_required"
     assert plan["graph_closure_approvals"][0]["status"] == "accepted"
 
-    base, layout = select_approved_ends(s["reference"], s["reviewed"], s["plan"], plan, {"I"}, 40, tmp_path)
-    fasta, final_plan, results = apply_approved_patches(
-        s["reference"], base, layout, s["manifests"], s["payloads"], s["hifi_approvals"], tmp_path, tmp_path)
-    assert results[0]["status"] == "applied"
+    fasta, final_plan = select_approved_ends(s["reference"], s["reviewed"], s["plan"], plan, {"I"}, 40, tmp_path)
     final = dict(read_fasta(fasta))
-    assert final["I"] == s["sequence"].replace("NNNN", s["patch"])
+    assert final["I"] == s["sequence"]
     assert final["I"].startswith(s["sequence"][:32])  # approved graph cap remains in place
     delivery = tmp_path / "delivery"
     package(fasta, delivery, {"I"}, "TTAGGC", 3, s["recipe"], final_plan, reviewed_base=s["reviewed"])
     assert dict(read_fasta(delivery / "assembly.fasta")) == {"I": final["I"]}
     assert dict(read_fasta(delivery / "mitochondrial.fasta")) == {"scaffold_MT": MT}
     assert "scaffold_MT" not in (delivery / "assembly.agp").read_text()
-    assert json.loads(final_plan.read_text())["objects"]["I"]["parts"][-2]["source"] == "hifi_gap_patch"
 
 
 def test_only_the_approved_terminal_slice_is_delivered(tmp_path):

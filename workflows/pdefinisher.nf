@@ -58,7 +58,7 @@ workflow PDEFINISHER {
     def graph_input = graph_samples
         .map { delivery_meta, assembly, gfa, inputs, bam ->
             def raw_gfa = inputs.raw_gfa ? file(inputs.raw_gfa, checkIfExists: true) : []
-            def trailing_paths = ['ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals', 'graph_approvals']
+            def trailing_paths = ['ont_reads', 'hifi_reads', 'graph_recipe', 'graph_approvals', 'end_ledger']
                 .collect { key -> inputs[key] ? file(inputs[key], checkIfExists: true) : [] }
             tuple(delivery_meta.id, !!bam, delivery_meta, assembly, gfa, raw_gfa, trailing_paths)
         }
@@ -74,7 +74,7 @@ workflow PDEFINISHER {
         .map { meta, assembly, bam, bai ->
             // A curation approval changes delivery only. Reuse the upstream BAM resolver tasks on resume.
             def graph_inputs = meta.graph_inputs
-            def approval_keys = ['hifi_patch_approvals', 'graph_approvals']
+            def approval_keys = ['graph_approvals', 'end_ledger']
             def evidence_meta = graph_inputs?.keySet()?.any { it in approval_keys }
                 ? meta + [graph_inputs: graph_inputs.findAll { key, _path -> !(key in approval_keys) }]
                 : meta
@@ -112,21 +112,16 @@ workflow PDEFINISHER {
             PDE_RECONNAISSANCE.out.telo_junction_tsv
         )
 
-    // Graph-route delivery no longer receives BAM-route proposals: walker extensions, rDNA cassettes and gap payloads are gone.
-    def graph_with_bam = channel.empty()
     def graph_only = graph_input
-        .map { _id, _has_bam, inputs -> inputs + [[], [], [], []] }
+        .map { _id, _has_bam, inputs -> inputs + [[]] }
     GFAPDEFINISHER(
-        graph_only.mix(graph_with_bam),
+        graph_only,
         file("${projectDir}/scripts/gfapdefinisher_handoff.py", checkIfExists: true),
         file("${projectDir}/scripts/package_reviewed_assembly.py", checkIfExists: true),
         file("${projectDir}/scripts/curation_edit_plan.py", checkIfExists: true),
-        file("${projectDir}/scripts/approved_hifi_patches.py", checkIfExists: true),
-        file("${projectDir}/scripts/approved_gap_edits.py", checkIfExists: true),
+        file("${projectDir}/scripts/gap_edit_proposals.py", checkIfExists: true),
         file("${projectDir}/modules/local/curationevaluator/resources/usr/lib/final_assessment.py", checkIfExists: true),
         file("${projectDir}/scripts/auto_approve.py", checkIfExists: true),
-        file("${projectDir}/scripts/read_fallback.py", checkIfExists: true),
-        file("${projectDir}/scripts/duplication_audit.py", checkIfExists: true),
         file(params.auto_approve_policy, checkIfExists: true),
         params.gfapdefinisher,
         params.auto_approve,
