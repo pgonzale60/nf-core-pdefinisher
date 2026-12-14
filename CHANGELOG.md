@@ -18,7 +18,6 @@ First software release of nf-core/pdefinisher.
 - Per-locus graph closure approvals (`graph_approvals` samplesheet column) bound to the reference, primary GFA, and recipe (#127).
 - Per-end evidence ledger (#189): `ENDLEDGER` writes `end_ledger/<sample>.end_ledger.tsv` for every graph row with a read source (`hifi_reads`, `bam` or `ont_reads`), whether or not `--auto_approve` is set. Each end of each declared chromosome gets one row with a ladder call (`CAP`, `PROVISIONAL`, `OPEN` or `SATELLITE_PORT`), tract and read counts, the nearest somatic telomere-addition cluster, the molecules crossing it, the expected germline support and the verbatim `patch_source` slice. A somatic telomere-addition site is never a cap, and no end is called `CAP` by exclusion, sort order, k-mer family identity or heuristic candidate pick. New alignments of HiFi reads, ONT reads and unitigs to the input assembly feed it (`MINIMAP2_LEDGER_HIFI`, `MINIMAP2_LEDGER_ONT`, `MINIMAP2_LEDGER_UNITIGS`); telomere-bearing HiFi and ONT reads are scanned for the tract. Thresholds are in `assets/end_ledger_policy.json`; `scripts/score_end_ledger.py` compares a ledger with a reviewed one.
 
-
 ### Changed
 
 - The curated FASTA contains only bases copied verbatim from a named input record (the input assembly, a unitig, a HiFi read or an ONT read) plus N gaps declared in a reviewed recipe. Motif repetition, consensus sequence (abpoa/racon), templated rDNA and stitched tracts are gone, and `gfapdefinisher_handoff.py` fails the task when a delivered base has no recorded source (#187).
