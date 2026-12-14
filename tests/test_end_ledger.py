@@ -266,3 +266,13 @@ def test_frozen_tip_below_arm_coverage_stays_cap(tmp_path):
     row = frozen_tip_scenario(tmp_path, arm_reads=60)
     assert row["call"] == "CAP" and row["patch_source"].startswith("frozen:I:")
     assert row["tract_ended_reads"] == "16"
+
+
+def test_cap_without_somatic_cluster_counts_distinct_cap_molecules_as_crossing(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.read("I", "3p", "+", 400, 35)
+    sc.read("I", "3p", "-", 400, 36)
+    sc.read("I", "3p", "+", 400, 37)
+    row = sc.run()[("I", "3p")]
+    assert row["call"] == "CAP" and row["crossing_reads"] == "3" and row["expected_support"] == "."
+    assert "independent_cap_molecules" in row["notes"]

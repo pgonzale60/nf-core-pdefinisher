@@ -420,7 +420,8 @@ def ladder_end(ctx, chrom, end):
             site = cS
         else:
             crossers, tract_ended, site = set(), len(K), cK
-        row["crossing_reads"], row["tract_ended_reads"] = len(crossers), tract_ended
+        # without a somatic cluster the independent cap molecules (distinct reads) are the crossing support
+        row["crossing_reads"], row["tract_ended_reads"] = (len(crossers) if S is not None else len(kq)), tract_ended
         row["somatic_cluster"] = cluster_note(S if S else K, f";beyond={len(crossers)}")
         if len(K) >= p["somatic_cluster_min_reads"]:
             notes.append(f"rung3:somatic_cluster_is_outermost;beyond={len(beyond_K)}")
@@ -437,6 +438,8 @@ def ladder_end(ctx, chrom, end):
             else:
                 notes.append("rung3:no_molecule_beyond_somatic")
             if call != "OPEN":
+                if S is None:
+                    notes.append("crossing_reads=independent_cap_molecules(no_somatic_cluster)")
                 patch_mol = max(kq, key=lambda m: (m.repeats, m.aln.alnlen))
                 row["cap_reads"] = list_ids(kids, p["max_listed_reads"])
                 row["tract_repeats"] = patch_mol.repeats

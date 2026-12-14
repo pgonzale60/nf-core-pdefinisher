@@ -629,12 +629,12 @@
 | `blank_row` | `function` | `L337-L344` | `def blank_row(sample, chrom, end, commands)` | — |
 | `anchor_text` | `function` | `L347-L350` | `def anchor_text(m)` | — |
 | `list_ids` | `function` | `L353-L357` | `def list_ids(ids, limit)` | — |
-| `ladder_end` | `function` | `L360-L512` | `def ladder_end(ctx, chrom, end)` | — |
-| `load_ports` | `function` | `L515-L524` | `def load_ports(path, policy)` | — |
-| `index_alns` | `function` | `L527-L532` | `def index_alns(records)` | — |
-| `build_context` | `function` | `L535-L558` | `def build_context(args)` | — |
-| `chromosome_list` | `function` | `L561-L566` | `def chromosome_list(arg, assembly)` | — |
-| `main` | `function` | `L569-L591` | `def main(argv=None)` | — |
+| `ladder_end` | `function` | `L360-L515` | `def ladder_end(ctx, chrom, end)` | — |
+| `load_ports` | `function` | `L518-L527` | `def load_ports(path, policy)` | — |
+| `index_alns` | `function` | `L530-L535` | `def index_alns(records)` | — |
+| `build_context` | `function` | `L538-L561` | `def build_context(args)` | — |
+| `chromosome_list` | `function` | `L564-L569` | `def chromosome_list(arg, assembly)` | — |
+| `main` | `function` | `L572-L594` | `def main(argv=None)` | — |
 
 ### `modules/local/extractgapevidence/resources/usr/bin/pde_extract_gap_evidence.py`
 

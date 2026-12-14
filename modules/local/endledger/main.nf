@@ -27,7 +27,7 @@ process ENDLEDGER {
     def unitigs_arg  = unitigs && unitig_paf ? "--unitigs \"${unitigs}\" --unitig-paf \"${unitig_paf}\"" : ''
     def port_arg     = port_evidence ? "--port-evidence \"${port_evidence}\"" : ''
     """
-    # Tool: pde_end_ledger.py | Script-SHA: 7066e1db50c10e3f
+    # Tool: pde_end_ledger.py | Script-SHA: a45a2b049ade6aae
     pde_end_ledger.py \\
         --sample "${prefix}" \\
         --assembly "${assembly}" \\
