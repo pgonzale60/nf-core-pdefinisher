@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/sanger-tol/nf-core-modules/main/modules/meta-schema.json
 name: "curationsummary"
 description: |
-  Aggregate per-sample curation scorecards across an entire cohort or batch,
+  Aggregate per-sample final assembly assessments across a cohort,
   producing an executive summary report, KPI matrix, league table, and triage guide.
 keywords:
   - pde
@@ -20,7 +20,7 @@ tools:
       licence:
         - "PSF-2.0"
   - pde_curation_summary:
-      description: Aggregates sample scorecards into cohort-level reports and tables.
+      description: Aggregates final assessments into cohort-level reports and tables.
       homepage: "https://github.com/sanger-tol/nf-core-modules"
       documentation: "https://github.com/sanger-tol/nf-core-modules"
       tool_dev_url: "https://github.com/sanger-tol/nf-core-modules"
@@ -32,22 +32,10 @@ input:
         description: |
           Groovy Map containing cohort or batch information
           e.g. `[ id:'cohort' ]`
-    - scorecards:
-        type: file
-        description: Optional sample curation scorecard JSON files (BAM-based deliveries)
-        pattern: "*.curation_scorecard.json"
-        ontologies:
-          - edam: "http://edamontology.org/format_3464" # JSON
     - assessments:
         type: file
-        description: Optional graph delivery final assembly assessments, one per graph-delivered sample
+        description: Graph delivery final assembly assessments, one per delivered sample
         pattern: "*.final_assembly_assessment.json"
-        ontologies:
-          - edam: "http://edamontology.org/format_3464" # JSON
-    - validations:
-        type: file
-        description: Optional sample curation validation JSON files
-        pattern: "*.curation_validation.json"
         ontologies:
           - edam: "http://edamontology.org/format_3464" # JSON
 output:

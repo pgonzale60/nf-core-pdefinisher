@@ -6,6 +6,7 @@
 include { PDE_RECONNAISSANCE     } from '../subworkflows/local/pde_reconnaissance/main'
 include { GRAPH_PREREQUISITES    } from '../subworkflows/local/graph_prerequisites/main'
 include { GRAPH_ONT_ALIGNMENT    } from '../subworkflows/local/graph_ont_alignment/main'
+include { GRAPH_END_LEDGER       } from '../subworkflows/local/graph_end_ledger/main'
 include { GFAPDEFINISHER         } from '../modules/local/gfapdefinisher/main'
 include { CURATIONSUMMARY        } from '../modules/local/curationsummary/main'
 include { MULTIQC                } from '../modules/nf-core/multiqc/main'
@@ -55,18 +56,28 @@ workflow PDEFINISHER {
     // Whole-genome ONT alignment runs in dedicated multi-CPU tasks; GFAPDEFINISHER only reads PAFs.
     GRAPH_ONT_ALIGNMENT(graph_samples)
 
+    // Per-end evidence ledger against the frozen assembly. It is the only source of automatic end edits.
+    GRAPH_END_LEDGER(
+        graph_samples,
+        GRAPH_PREREQUISITES.out.fished_reads,
+        GRAPH_PREREQUISITES.out.unitigs,
+        end_clusters_config,
+        file("${projectDir}/assets/end_ledger_policy.json", checkIfExists: true),
+        params.telomere_repeat ?: 'TTAGGC'
+    )
+
     def graph_input = graph_samples
-        .map { delivery_meta, assembly, gfa, inputs, bam ->
+        .map { delivery_meta, assembly, gfa, inputs, _bam ->
             def raw_gfa = inputs.raw_gfa ? file(inputs.raw_gfa, checkIfExists: true) : []
-            def trailing_paths = ['ont_reads', 'hifi_reads', 'graph_recipe', 'graph_approvals', 'end_ledger']
+            def trailing_paths = ['ont_reads', 'hifi_reads', 'graph_recipe', 'graph_approvals']
                 .collect { key -> inputs[key] ? file(inputs[key], checkIfExists: true) : [] }
-            tuple(delivery_meta.id, !!bam, delivery_meta, assembly, gfa, raw_gfa, trailing_paths)
+            tuple(delivery_meta.id, delivery_meta, assembly, gfa, raw_gfa, trailing_paths)
         }
         .join(GRAPH_PREREQUISITES.out.resolved, by: 0, failOnMismatch: true, failOnDuplicate: true)
         .join(GRAPH_ONT_ALIGNMENT.out.pafs, by: 0, failOnMismatch: true, failOnDuplicate: true)
-        .map { id, has_bam, delivery_meta, assembly, gfa, raw_gfa, trailing_paths, end_archive, tiara, barrnap, ont_paf, raw_ont_paf ->
-            def inputs_for_sample = [delivery_meta, assembly, gfa, end_archive, raw_gfa, tiara, barrnap, ont_paf, raw_ont_paf] + trailing_paths
-            tuple(id, has_bam, inputs_for_sample)
+        .join(GRAPH_END_LEDGER.out.ledger.map { meta, ledger -> tuple(meta.id, ledger) }, by: 0, remainder: true)
+        .map { id, delivery_meta, assembly, gfa, raw_gfa, trailing_paths, end_archive, tiara, barrnap, ont_paf, raw_ont_paf, ledger ->
+            tuple(id, [delivery_meta, assembly, gfa, end_archive, raw_gfa, tiara, barrnap, ont_paf, raw_ont_paf] + trailing_paths + [ledger ?: []])
         }
 
     def aligned_samples = ch_samplesheet
@@ -74,8 +85,8 @@ workflow PDEFINISHER {
         .map { meta, assembly, bam, bai ->
             // A curation approval changes delivery only. Reuse the upstream BAM resolver tasks on resume.
             def graph_inputs = meta.graph_inputs
-            def approval_keys = ['graph_approvals', 'end_ledger']
-            def evidence_meta = graph_inputs?.keySet()?.any { it in approval_keys }
+            def approval_keys = ['graph_approvals']
+            def evidence_meta = graph_inputs?.keySet()?.any { key -> key in approval_keys }
                 ? meta + [graph_inputs: graph_inputs.findAll { key, _path -> !(key in approval_keys) }]
                 : meta
             tuple(evidence_meta, assembly, bam, bai)
@@ -112,15 +123,12 @@ workflow PDEFINISHER {
             PDE_RECONNAISSANCE.out.telo_junction_tsv
         )
 
-    def graph_only = graph_input
-        .map { _id, _has_bam, inputs -> inputs + [[]] }
     GFAPDEFINISHER(
-        graph_only,
+        graph_input.map { _id, inputs -> inputs },
         file("${projectDir}/scripts/gfapdefinisher_handoff.py", checkIfExists: true),
         file("${projectDir}/scripts/package_reviewed_assembly.py", checkIfExists: true),
         file("${projectDir}/scripts/curation_edit_plan.py", checkIfExists: true),
-        file("${projectDir}/scripts/gap_edit_proposals.py", checkIfExists: true),
-        file("${projectDir}/modules/local/curationevaluator/resources/usr/lib/final_assessment.py", checkIfExists: true),
+        file("${projectDir}/scripts/final_assessment.py", checkIfExists: true),
         file("${projectDir}/scripts/auto_approve.py", checkIfExists: true),
         file(params.auto_approve_policy, checkIfExists: true),
         params.gfapdefinisher,
@@ -134,7 +142,7 @@ workflow PDEFINISHER {
         .map { _meta, f -> f }
         .toList()
         .filter { assessments -> assessments }
-        .map { assessments -> tuple([ id: 'cohort' ], [], assessments, []) }
+        .map { assessments -> tuple([ id: 'cohort' ], assessments) }
 
     CURATIONSUMMARY (
         ch_summary_input
@@ -206,6 +214,7 @@ workflow PDEFINISHER {
     components_fasta           = GFAPDEFINISHER.out.components_fasta
     mitochondrial_fasta        = GFAPDEFINISHER.out.mitochondrial_fasta
     graph_evidence             = GFAPDEFINISHER.out.evidence
+    end_ledger                 = GRAPH_END_LEDGER.out.ledger
     bam_evidence               = ch_bam_evidence
     summary_md                 = CURATIONSUMMARY.out.summary_md
     summary_tsv                = CURATIONSUMMARY.out.summary_tsv

@@ -172,7 +172,7 @@ PDE Finisher options:
   --telomere_repeat      Canonical telomere repeat monomer (default: 'TTAGGC')
   --chromosomes          Comma-separated list of chromosome names (e.g. 'I,II,III,IV,V,X')
   --curation_policy      Path to curation policy JSON (default: 'assets/curation_policy.json')
-  --auto_approve         Draft missing graph recipe/approvals and deliver graph rows in one pass (default: false)
+  --auto_approve         Apply CAP ends from the per-end ledger (verbatim read/unitig slices only); propose the rest (default: false)
 
 Tool-specific options:
   --delfies_args         Extra arguments for DELFIES breakpoint detection
@@ -239,7 +239,7 @@ def samplesheetPath(value, samplesheet) {
 }
 
 def graphInputs(List header, List columns) {
-    def keys = ['gfa', 'end_archive', 'raw_gfa', 'tiara', 'barrnap', 'ont_paf', 'raw_ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'hifi_patch_approvals', 'graph_approvals']
+    def keys = ['gfa', 'end_archive', 'raw_gfa', 'tiara', 'barrnap', 'ont_paf', 'raw_ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'graph_approvals']
     keys.collectEntries { key ->
         def index = header.indexOf(key)
         index >= 0 && index < columns.size() && columns[index] ? [(key): columns[index]] : [:]
@@ -338,9 +338,6 @@ def validateInputParameters(boolean allow_graph) {
                         def name_idx = header.indexOf('assembly_name')
                         if (bam_path && !(name_idx >= 0 && name_idx < cols.size() && cols[name_idx])) {
                             validation_errors.add("${label}: supply 'assembly_name' to run BAM-based evidence modules.")
-                        }
-                        if (graph.hifi_patch_approvals && !bam_path) {
-                            validation_errors.add("${label}: 'hifi_patch_approvals' requires a HiFi BAM on the same row.")
                         }
                         if (graph.graph_approvals && !graph.graph_recipe) {
                             validation_errors.add("${label}: 'graph_approvals' requires 'graph_recipe' on the same row.")

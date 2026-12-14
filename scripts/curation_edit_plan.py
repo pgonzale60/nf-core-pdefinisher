@@ -1,6 +1,5 @@
-"""Normalize graph and BAM observations into a reference-bound curation decision plan."""
+"""Normalize graph end observations into a reference-bound curation decision plan."""
 
-import csv
 import hashlib
 import json
 
@@ -24,71 +23,6 @@ def interval(lengths, record, start, end, side=None):
     if side in ("5p", "3p"):
         location["side"] = side
     return location
-
-
-def read_proposals(lengths, artifacts):
-    files = {suffix: path for path in artifacts for suffix in (
-        "curation_manifest.json", "patches_manifest.tsv", "walker_manifest.tsv", "rdna_manifest.tsv", "trans_manifest.tsv"
-    ) if path.name.endswith(suffix)}
-    if not artifacts:
-        return []
-    if len(files) != len(artifacts) or "curation_manifest.json" not in files:
-        raise ValueError("Expected one blueprint and distinct BAM resolver manifests")
-    blueprint = json.loads(files.pop("curation_manifest.json").read_text())
-    cards = {}
-    proposals = []
-    for key in ("action_cards", "curation_cards", "telomere_cards"):
-        for entry in blueprint.get(key, []):
-            card_id = entry["card_id"]
-            if card_id in cards:
-                continue
-            cards[card_id] = entry
-            span = card_interval(lengths, entry)
-            proposals.append(proposal("bam", f"blueprint:{card_id}", entry.get("action", "unclassified"),
-                                      [span] if span else [], {"card_id": card_id, "observations": entry.get("evidence", {})}))
-    for suffix, path in sorted(files.items()):
-        with path.open() as handle:
-            for index, row in enumerate(csv.DictReader(handle, delimiter="\t"), 1):
-                card_id = row.get("card_id", row.get("gap_id", ""))
-                if suffix == "walker_manifest.tsv":
-                    targets = [interval(lengths, row["chrom"], None, None, row["terminus"])]
-                elif suffix == "patches_manifest.tsv":
-                    targets = [interval(lengths, row["chrom"], row["gap_start"], row["gap_end"])]
-                elif suffix == "trans_manifest.tsv":
-                    targets = transfer_intervals(lengths, row)
-                else:
-                    targets = [card_interval(lengths, cards.get(card_id, {}))]
-                observations = {key: value for key, value in row.items() if key and not key.endswith("_fasta")}
-                proposals.append(proposal("bam", f"{suffix}:{index}", row.get("outcome") or row.get("status", "unclassified"),
-                                          [target for target in targets if target],
-                                          {"manifest": path.name, "card_id": card_id, "observations": observations}))
-    return proposals
-
-
-def card_interval(lengths, card):
-    start = card.get("start") if card.get("start") is not None else card.get("start_pos")
-    end = card.get("end") if card.get("end") is not None else card.get("end_pos")
-    return interval(lengths, card.get("chrom"), start, end, card.get("terminus"))
-
-
-def transfer_intervals(lengths, row):
-    sources = [interval(lengths, row["source_chrom"], row.get(f"{prefix}_start"), row.get(f"{prefix}_end"))
-               for prefix in ("source_gap", "contig")]
-    source = [span for span in sources if span]
-    if len(source) == 2:
-        source = [interval(lengths, row["source_chrom"], min(s["start"] for s in source), max(s["end"] for s in source))]
-    target = row.get("target_chrom")
-    if target not in lengths or not row.get("target_coord"):
-        return source
-    site = int(row["target_coord"])
-    feature = row.get("target_feature")
-    if site <= 10000 or feature == "5_prime_terminus":
-        source.append(interval(lengths, target, None, None, "5p"))
-    elif abs(site - lengths[target]) <= 10000 or feature == "3_prime_terminus":
-        source.append(interval(lengths, target, None, None, "3p"))
-    else:
-        source.append(interval(lengths, target, site, site))
-    return source
 
 
 def proposal(source, identifier, kind, targets, evidence):
@@ -148,16 +82,14 @@ def overlaps(left, right):
 
 
 def review_reason(candidate):
-    if candidate["source"] == "graph":
-        if len(candidate["targets"]) > 1:
-            return "competing_curated_end_placements"
-        category = candidate["evidence"]["graph_category"]
-        if category == "shared":
-            return "shared_terminal_repeat"
-        if category in ("bounded", "open"):
-            return "germline_linkage_unresolved"
-        return "reference_splice_not_validated"
-    return "bam_edit_requires_review"
+    if len(candidate["targets"]) > 1:
+        return "competing_curated_end_placements"
+    category = candidate["evidence"]["graph_category"]
+    if category == "shared":
+        return "shared_terminal_repeat"
+    if category in ("bounded", "open"):
+        return "germline_linkage_unresolved"
+    return "reference_splice_not_validated"
 
 
 def read_closure_approvals(path, reference_digest, graph_digest, recipe_digest):
@@ -318,13 +250,13 @@ def approve_closures(approvals, candidates, reference_records, reviewed_records,
     return outcomes, audit
 
 
-def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, output, nuclear_chromosomes=None,
+def decide(reference, graph_rows, reviewed, reviewed_recipe, output, nuclear_chromosomes=None,
            closure_approvals=None, graph_sha256=None, closure_layout=None, typed_ends=None):
     """Choose the reference or an explicit replay and record every candidate's disposition."""
     reference_records = dict(read_fasta(reference))
     lengths = {name: len(seq) for name, seq in reference_records.items()}
     reference_digest = sha256(reference)
-    candidates = graph_proposals(lengths, graph_rows) + read_proposals(lengths, bam_artifacts)
+    candidates = graph_proposals(lengths, graph_rows)
     accepted = None
     selected = reference
     if reviewed:
@@ -366,8 +298,6 @@ def decide(reference, graph_rows, bam_artifacts, reviewed, reviewed_recipe, outp
             candidate = {**candidate, "targets": targets,
                          "approval": {key: entry[key] for key in ("record", "side", "strand", "port", "inward_anchor",
                                                                  "molecule_ids") if key in entry}}
-        elif candidate["source"] == "bam" and any(overlaps(a, b) for a in candidate["targets"] for b in closed.values()):
-            state, reason = "superseded", "superseded_by_approved_graph_closure"
         elif candidate is accepted:
             state, reason = (("review_required", "recipe_used_as_approved_end_source") if closure_approvals
                              else ("accepted", "checksum_verified_reviewed_recipe"))

@@ -63,7 +63,7 @@
                 "auto_approve": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Deliver graph rows in one pass: draft the missing graph recipe, closure approvals and HiFi patch approvals from the evidence. Drafts pass the same vetoes as reviewed approvals and are written to graph_evidence/evidence/.",
+                    "description": "Apply end edits from the own per-end ledger of the pipeline. Only CAP rows with a verbatim read or unitig slice, a telomere tract of at least 30 repeats and at least two molecules beyond any somatic cluster are applied; every other end is written to graph_evidence/evidence/recipe_proposals.json for review. Without it the ledger is published and no FASTA is edited.",
                     "fa_icon": "fas fa-check-double"
                 },
                 "auto_approve_policy": {

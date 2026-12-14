@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-pde_curation_summary.py - Cohort-Level Curation Synthesis & Executive Scorecard
+pde_curation_summary.py - Cohort-Level Curation Synthesis
 
-Aggregates individual sample curation scorecards (*.curation_scorecard.json)
-produced by CURATIONEVALUATOR across an entire cohort or batch into a single,
-comprehensive summary.
+Aggregates the per-sample final assembly assessments
+(<sample>.final_assembly_assessment.json) written by the graph-route delivery
+across a cohort into a single summary.
 
 Outputs:
   1. ${prefix}.curation_summary.md  - Executive Markdown report with KPI cards,
@@ -43,22 +43,10 @@ def parse_args():
         version=f"%(prog)s {__version__} (sha256:{get_script_fingerprint()})",
     )
     parser.add_argument(
-        "--scorecards",
-        nargs="*",
-        default=[],
-        help="List of sample curation scorecard JSON files (*.curation_scorecard.json)",
-    )
-    parser.add_argument(
         "--assessments",
-        nargs="*",
-        default=[],
+        nargs="+",
+        required=True,
         help="Graph delivery final assessments named <sample>.final_assembly_assessment.json",
-    )
-    parser.add_argument(
-        "--validations",
-        nargs="*",
-        default=[],
-        help="Optional list of sample validation JSON files (*.curation_validation.json)",
     )
     parser.add_argument(
         "--prefix",
@@ -73,16 +61,16 @@ def parse_args():
     return parser.parse_args()
 
 
-def load_scorecard(filepath):
-    """Load and validate a single sample curation scorecard JSON file."""
+def load_assessment(filepath):
+    """Load a single final assessment JSON file."""
     if not os.path.exists(filepath):
-        print(f"WARNING: Scorecard file not found: {filepath}", file=sys.stderr)
+        print(f"WARNING: Assessment file not found: {filepath}", file=sys.stderr)
         return None
     try:
         with open(filepath, "r", encoding="utf-8") as f:
             return json.load(f)
     except Exception as exc:
-        print(f"WARNING: Failed to parse scorecard {filepath}: {exc}", file=sys.stderr)
+        print(f"WARNING: Failed to parse assessment {filepath}: {exc}", file=sys.stderr)
         return None
 
 
@@ -110,166 +98,6 @@ def classify_tier(sample_data):
         return "Tier 3: Bronze (Substantially Improved)"
     else:
         return "Tier 4: Attention Needed"
-
-
-def parse_sample_record(sc):
-    """Extract and normalise metrics from a single sample scorecard."""
-    sample = sc.get("sample", "unknown")
-    contig = sc.get("contiguity", {})
-    pre_c = contig.get("pre_curation", {})
-    post_c = contig.get("post_curation", {})
-    deltas = contig.get("deltas", {})
-
-    t2t = sc.get("t2t_completeness", {})
-    gap = sc.get("gap_resolution", {})
-    trans = sc.get("transchromosomal_surgery", {})
-    purge = sc.get("purge_ledger", {})
-    recon = sc.get("reconciliation", {})
-
-    total_termini = t2t.get("total_chromosome_termini", 0)
-    chrom_count = total_termini // 2 if total_termini > 0 else 0
-    pre_capped = t2t.get("pre_capped_termini", 0)
-    post_capped = t2t.get("post_capped_termini", 0)
-    pre_t2t_pct = t2t.get("pre_t2t_score_pct", 0.0)
-    post_t2t_pct = t2t.get("post_t2t_score_pct", 0.0)
-    end_caps_complete = t2t["end_caps_complete"]
-    finished_germline_t2t = t2t["finished_germline_t2t"]
-    uncapped_ends = t2t.get("uncapped_ends", [])
-    net_telo_bp = t2t.get("net_telomeric_bp_added", 0)
-    term_breakdown = t2t.get("terminus_status_breakdown", {})
-
-    baseline_gaps = gap.get("baseline_gaps", pre_c.get("total_gaps", 0))
-    remaining_gaps = gap.get("remaining_gaps", post_c.get("total_gaps", 0))
-    is_gapless = (remaining_gaps == 0)
-
-    # Distinguish non-rDNA gaps from rDNA array sizing gaps (100 bp N placeholder)
-    rdna_gaps = gap.get("rdna_gaps", 0)
-    remaining_non_rdna = gap.get("remaining_non_rdna_gaps", 0)
-    satellite_scaffold = gap.get("satellite_scaffold_gaps", 0)
-    is_gapless_non_rdna = gap.get("is_gapless_non_rdna", (remaining_non_rdna == 0 and satellite_scaffold == 0))
-
-    # Size deltas: overall delta vs non-rDNA delta
-    total_delta = deltas.get("length_delta_bp", recon.get("measured_delta_bp", 0))
-    rdna_delta = deltas.get("rdna_length_delta_bp", recon.get("rdna_delta_bp", 0))
-    non_rdna_delta = deltas.get("non_rdna_length_delta_bp", recon.get("non_rdna_delta_bp", total_delta - rdna_delta))
-
-    gaps_excised = gap.get("gaps_excised_count", 0)
-    gaps_patched = gap.get("gaps_patched_count", 0)
-    gaps_resolved = max(0, baseline_gaps - remaining_gaps)
-    gap_resolution_pct = (
-        round((gaps_resolved / baseline_gaps) * 100.0, 1)
-        if baseline_gaps > 0
-        else (100.0 if remaining_gaps == 0 else 0.0)
-    )
-
-    pde = sc.get("karyotype_compartments", {})
-    core_info = pde.get("putative_core", {})
-    grs_info = pde.get("putative_grs", {})
-    core_span_bp = core_info.get("span_bp", 0)
-    core_median_cov = core_info.get("median_coverage", 0.0)
-    grs_span_bp = grs_info.get("span_bp", 0)
-    grs_median_cov = grs_info.get("median_coverage", 0.0)
-    grs_thresh = pde.get("classification_threshold", 0.0)
-    tot_pde_len = core_span_bp + grs_span_bp
-    grs_frac_pct = round((grs_span_bp / tot_pde_len * 100.0), 2) if tot_pde_len > 0 else 0.0
-
-    elim_range = pde.get("elimination_range", {})
-    canon_grs_bp = elim_range.get("canon_grs_bp", grs_span_bp)
-    unplaced_grs_bp = elim_range.get("unplaced_grs_bp", 0)
-    unplaced_uncertain_bp = elim_range.get("unplaced_uncertain_bp", 0)
-    unplaced_core_bp = elim_range.get("unplaced_core_bp", 0)
-    min_elim_bp = elim_range.get("min_elim_bp", grs_span_bp)
-    max_elim_bp = elim_range.get("max_elim_bp", grs_span_bp)
-    est_elim_bp = elim_range.get("est_elim_bp", grs_span_bp)
-    min_elim_pct = round((min_elim_bp / tot_pde_len * 100.0), 2) if tot_pde_len > 0 else 0.0
-    max_elim_pct = round((max_elim_bp / tot_pde_len * 100.0), 2) if tot_pde_len > 0 else 0.0
-    est_elim_pct = round((est_elim_bp / tot_pde_len * 100.0), 2) if tot_pde_len > 0 else 0.0
-
-    data = {
-        "sample": sample,
-        "chromosomes_count": chrom_count,
-        "total_termini": total_termini,
-        "pre_capped": pre_capped,
-        "post_capped": post_capped,
-        "pre_t2t_pct": pre_t2t_pct,
-        "post_t2t_pct": post_t2t_pct,
-        "t2t_gain_pct": round(post_t2t_pct - pre_t2t_pct, 1),
-        "end_caps_complete": end_caps_complete,
-        "is_finished_gold": finished_germline_t2t,
-        "uncapped_ends": uncapped_ends,
-        "net_telo_bp_added": net_telo_bp,
-        "terminus_status_breakdown": term_breakdown,
-        "baseline_gaps": baseline_gaps,
-        "remaining_gaps": remaining_gaps,
-        "rdna_gaps": rdna_gaps,
-        "remaining_non_rdna_gaps": remaining_non_rdna,
-        "satellite_scaffold_gaps": satellite_scaffold,
-        "gaps_excised": gaps_excised,
-        "gaps_patched": gaps_patched,
-        "gaps_resolved": gaps_resolved,
-        "gap_resolution_pct": gap_resolution_pct,
-        "is_gapless": is_gapless,
-        "is_gapless_non_rdna": is_gapless_non_rdna,
-        "patched_bp": gap.get("total_patched_bp", 0),
-        "excised_bp": gap.get("total_excised_bp", 0),
-        "pre_total_bp": pre_c.get("total_bp", 0),
-        "post_total_bp": post_c.get("total_bp", 0),
-        "delta_bp": total_delta,
-        "rdna_delta_bp": rdna_delta,
-        "non_rdna_delta_bp": non_rdna_delta,
-        "pre_scaffolds": pre_c.get("scaffold_count", 0),
-        "post_scaffolds": post_c.get("scaffold_count", 0),
-        "scaffolds_delta": deltas.get("scaffolds_delta", 0),
-        "pre_n50": pre_c.get("n50", 0),
-        "post_n50": post_c.get("n50", 0),
-        "pre_chr_n50": pre_c.get("chr_n50", 0),
-        "post_chr_n50": post_c.get("chr_n50", 0),
-        "pre_n_bp": pre_c.get("total_n_bp", 0),
-        "post_n_bp": post_c.get("total_n_bp", 0),
-        "transfers_count": trans.get("transfers_count", 0),
-        "fissions_count": trans.get("fissions_count", 0),
-        "transferred_bp": trans.get("transferred_bp", 0),
-        "severed_bp": trans.get("severed_bp", 0),
-        "purged_haplotigs_count": purge.get("purged_haplotigs_count", 0),
-        "purged_haplotigs_bp": purge.get("purged_haplotigs_bp", 0),
-        "purged_rdna_count": purge.get("purged_rdna_scaffolds_count", 0),
-        "purged_rdna_bp": purge.get("purged_rdna_scaffolds_bp", 0),
-        "primary_purity_pct": purge.get("primary_release_purity_pct", 0.0),
-        "mathematically_conserved": recon.get("mathematically_conserved", True),
-        "discrepancy_bp": recon.get("discrepancy_bp", 0),
-        "core_span_bp": core_span_bp,
-        "core_median_cov": core_median_cov,
-        "grs_span_bp": grs_span_bp,
-        "grs_median_cov": grs_median_cov,
-        "grs_threshold": grs_thresh,
-        "grs_fraction_pct": grs_frac_pct,
-        "canon_grs_bp": canon_grs_bp,
-        "unplaced_grs_bp": unplaced_grs_bp,
-        "unplaced_uncertain_bp": unplaced_uncertain_bp,
-        "unplaced_core_bp": unplaced_core_bp,
-        "min_elim_bp": min_elim_bp,
-        "max_elim_bp": max_elim_bp,
-        "min_elim_pct": min_elim_pct,
-        "max_elim_pct": max_elim_pct,
-        "est_elim_bp": est_elim_bp,
-        "est_elim_pct": est_elim_pct,
-    }
-
-    telo_u = sc.get("telomere_unitigs", {})
-    data["telo_unitigs_assembled"] = telo_u.get("total_assembled", 0)
-    data["telo_unitigs_assigned"] = telo_u.get("assigned_count", 0)
-    data["telo_unitigs_unassigned"] = telo_u.get("unassigned_count", 0)
-
-    data["germline_cap_termini"] = t2t.get("germline_cap_termini")
-    data["somatic_boundary_termini"] = t2t.get("somatic_boundary_termini")
-    data["unresolved_termini"] = t2t.get("unresolved_termini")
-    data["nuclear_gaps"] = gap.get("nuclear_gaps")
-    data["gaps_outside_nuclear_scope"] = gap.get("gaps_outside_nuclear_scope")
-    data["evidence_route"] = "bam"
-    data["introduced_duplications"] = data["introduced_duplication_bp"] = None
-
-    data["tier"] = classify_tier(data)
-    return data
 
 
 # Metrics that only a BAM-based delivery produces; a graph-only sample reports them as unavailable.
@@ -880,103 +708,29 @@ def generate_tsv_table(samples_data):
     return "\n".join(lines) + "\n"
 
 
-def load_validation(filepath):
-    """Load a single sample curation validation JSON file."""
-    if not os.path.exists(filepath):
-        return None
-    try:
-        with open(filepath, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception as exc:
-        print(f"WARNING: Failed to parse validation {filepath}: {exc}", file=sys.stderr)
-        return None
-
-
-def render_validation_summary_section(validations_map):
-    """Renders cohort-level validation section for executive Markdown report."""
-    if not validations_map:
-        lines = []
-        lines.append("\n## 7. Post-Curation Mapping & Structural Variant Validation\n\n")
-        lines.append("*Post-curation read re-mapping and Sniffles structural variant validation was skipped (`--skip_validation`).*\n")
-        return "".join(lines)
-
-    lines = []
-    lines.append("\n## 7. Post-Curation Mapping & Structural Variant Validation\n")
-    lines.append("*Independent re-mapping of HiFi reads against curated assemblies and Sniffles SV calling across surgical loci:*\n")
-    lines.append("| Sample | Surgical Edits Evaluated | Concordant (Pass) | Warnings | Flagrant Errors ($VAF \\ge 0.8$) | SV Concordance |")
-    lines.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
-
-    tot_edits = 0
-    tot_pass = 0
-    tot_warn = 0
-    tot_errors = 0
-
-    for sample in sorted(validations_map.keys()):
-        val = validations_map[sample]
-        s = val.get("summary", {})
-        e_eval = s.get("total_edits_evaluated", 0)
-        e_pass = s.get("edits_passed", 0)
-        e_warn = s.get("edits_warned", 0)
-        e_err = s.get("flagrant_errors_count", 0)
-        conc = s.get("edit_concordance_pct", 100.0)
-
-        tot_edits += e_eval
-        tot_pass += e_pass
-        tot_warn += e_warn
-        tot_errors += e_err
-
-        status_flag = f"**{conc}%**" if conc >= 95.0 else f"<span style='color:orange;'>**{conc}%**</span>"
-        err_str = f"**{e_err}**" if e_err > 0 else "0"
-        lines.append(f"| `{sample}` | {e_eval} | {e_pass} | {e_warn} | {err_str} | {status_flag} |")
-
-    cohort_conc = round((tot_pass / tot_edits * 100.0), 1) if tot_edits > 0 else 100.0
-    lines.append(f"| **Cohort Total** | **{tot_edits}** | **{tot_pass}** | **{tot_warn}** | **{tot_errors}** | **{cohort_conc}%** |\n")
-    return "\n".join(lines)
-
-
 def main():
     args = parse_args()
     os.makedirs(args.outdir, exist_ok=True)
 
     samples_data = []
-    for sc_file in args.scorecards:
-        sc = load_scorecard(sc_file)
-        if sc:
-            samples_data.append(parse_sample_record(sc))
-
-    seen = {s["sample"] for s in samples_data}
     for path in args.assessments:
-        sample = sample_from_assessment_path(path)
-        assessment = load_scorecard(path)
-        if not assessment:
-            continue
-        # Graph samples skip BAM surgery and evaluation, so a sample has one evidence route only.
-        if sample in seen:
-            print(f"ERROR: Sample {sample} has both a BAM scorecard and a graph assessment.", file=sys.stderr)
-            sys.exit(1)
-        seen.add(sample)
-        samples_data.append(parse_assessment_record(sample, assessment))
+        assessment = load_assessment(path)
+        if assessment:
+            samples_data.append(parse_assessment_record(sample_from_assessment_path(path), assessment))
 
     if not samples_data:
-        print("ERROR: No valid sample scorecards or final assessments were loaded.", file=sys.stderr)
+        print("ERROR: No valid final assessments were loaded.", file=sys.stderr)
         sys.exit(1)
 
     print(
-        f"[{args.prefix}] Processing cohort summary across {len(samples_data)} sample scorecards...",
+        f"[{args.prefix}] Processing cohort summary across {len(samples_data)} samples...",
         flush=True,
     )
-
-    validations_map = {}
-    for val_file in getattr(args, "validations", []):
-        val = load_validation(val_file)
-        if val and "sample" in val:
-            validations_map[val["sample"]] = val
 
     agg = compute_cohort_aggregates(samples_data)
 
     # 1. Emit Markdown Report
     md_content = generate_markdown_report(args.prefix, agg, samples_data)
-    md_content += render_validation_summary_section(validations_map)
 
     md_path = os.path.join(args.outdir, f"{args.prefix}.curation_summary.md")
     with open(md_path, "w", encoding="utf-8") as f:
@@ -1000,7 +754,6 @@ def main():
         "cohort_prefix": args.prefix,
         "cohort_aggregates": agg,
         "samples": samples_data,
-        "validations": validations_map,
     }
     json_path = os.path.join(args.outdir, f"{args.prefix}.curation_summary.json")
     with open(json_path, "w", encoding="utf-8") as f:
