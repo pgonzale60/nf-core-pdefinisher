@@ -18,9 +18,6 @@ UPGRADE_CONTAINER_MATRIX = {
     "modules/local/extracttelomericreads/main.nf": "samtools_bbmap_pigz:c8f695696758ff77",
     "modules/local/telomericjunctionprofiler/main.nf": "samtools_minimap2_vsearch_python:1aa370c14225a820",
     "modules/local/teloclip/extract/main.nf": "teloclip_samtools:2e39bcbf9e597d36",
-    "modules/local/targetedgapassembly/main.nf": "hifiasm_abpoa_minimap2_samtools_mindthegap_python:4e99aa7a05e907bf",
-    "modules/local/telomerewalker/main.nf": "hifiasm_abpoa_minimap2_samtools_gfatools_python:b88b84d24c308348",
-    "modules/local/ragtag/agpcheck/main.nf": "ragtag:2.1.0--6125126fe9d553ab",
 }
 
 

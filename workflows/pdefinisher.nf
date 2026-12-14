@@ -3,7 +3,7 @@
     IMPORT MODULES / SUBWORKFLOWS / FUNCTIONS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
-include { AUTOMATED_PDE_CURATION } from '../subworkflows/local/automated_pde_curation/main'
+include { PDE_RECONNAISSANCE     } from '../subworkflows/local/pde_reconnaissance/main'
 include { GRAPH_PREREQUISITES    } from '../subworkflows/local/graph_prerequisites/main'
 include { GRAPH_ONT_ALIGNMENT    } from '../subworkflows/local/graph_ont_alignment/main'
 include { GFAPDEFINISHER         } from '../modules/local/gfapdefinisher/main'
@@ -84,28 +84,37 @@ workflow PDEFINISHER {
     ch_bam      = aligned_samples.map { meta, _assembly, bam, bai  -> tuple(meta, bam, bai) }
 
     //
-    // SUBWORKFLOW: Run end-to-end Automated PDE Curation
+    // SUBWORKFLOW: BAM-route evidence (GRS segmentation, softclips, telomeric junctions). No FASTA is edited.
     //
-    def policy_file = file(params.curation_policy ?: "${projectDir}/assets/curation_policy.json", checkIfExists: true)
-
     def val_telomere_repeat = params.telomere_repeat ?: 'TTAGGC'
     def val_chromosomes     = params.chromosomes ?: ''
 
-    AUTOMATED_PDE_CURATION (
+    PDE_RECONNAISSANCE (
         ch_assembly,
         ch_bam,
-        policy_file,
         val_telomere_repeat,
         val_chromosomes
     )
-    ch_versions = ch_versions.mix(AUTOMATED_PDE_CURATION.out.versions)
 
-    def graph_with_bam = graph_input
-        .filter { _id, has_bam, _inputs -> has_bam }
-        .join(AUTOMATED_PDE_CURATION.out.graph_read_proposals, failOnMismatch: true, failOnDuplicate: true)
-        .map { _id, _has_bam, inputs, manifests, patches, extensions, cassettes -> inputs + [manifests, patches, extensions, cassettes] }
+    def ch_bam_evidence = PDE_RECONNAISSANCE.out.pde_segments_bed
+        .mix(
+            PDE_RECONNAISSANCE.out.grs_summary_tsv,
+            PDE_RECONNAISSANCE.out.fissions_tsv,
+            PDE_RECONNAISSANCE.out.grs_quantized_bed,
+            PDE_RECONNAISSANCE.out.class_regions_bed,
+            PDE_RECONNAISSANCE.out.class_regions_csi,
+            PDE_RECONNAISSANCE.out.delfies_bed,
+            PDE_RECONNAISSANCE.out.mosdepth_summary,
+            PDE_RECONNAISSANCE.out.terminal_softclips,
+            PDE_RECONNAISSANCE.out.terminal_ends_summary,
+            PDE_RECONNAISSANCE.out.teloclip_overhangs,
+            PDE_RECONNAISSANCE.out.telo_junction_json,
+            PDE_RECONNAISSANCE.out.telo_junction_tsv
+        )
+
+    // Graph-route delivery no longer receives BAM-route proposals: walker extensions, rDNA cassettes and gap payloads are gone.
+    def graph_with_bam = channel.empty()
     def graph_only = graph_input
-        .filter { _id, has_bam, _inputs -> !has_bam }
         .map { _id, _has_bam, inputs -> inputs + [[], [], [], []] }
     GFAPDEFINISHER(
         graph_only.mix(graph_with_bam),
@@ -124,20 +133,13 @@ workflow PDEFINISHER {
     )
 
     //
-    // MODULE: Cohort-level Curation Summary across all processed samples
+    // MODULE: Cohort-level Curation Summary across the graph-route assessments
     //
-    ch_all_scorecards   = AUTOMATED_PDE_CURATION.out.scorecard_json.map { _meta, f -> f }.toList().map { files -> [files] }
-    ch_all_assessments  = GFAPDEFINISHER.out.assessment.map { _meta, f -> f }.toList().map { files -> [files] }
-    ch_all_validations  = AUTOMATED_PDE_CURATION.out.validation_json.map { _meta, f -> f }.toList().map { files -> [files] }
-
-    // Wrap each list so combine() keeps the three file lists separate instead of flattening them.
-    ch_summary_input = ch_all_scorecards
-        .combine(ch_all_assessments)
-        .combine(ch_all_validations)
-        .filter { scorecards, assessments, _validations -> scorecards || assessments }
-        .map { scorecards, assessments, validations ->
-            tuple([ id: 'cohort' ], scorecards, assessments, validations)
-        }
+    ch_summary_input = GFAPDEFINISHER.out.assessment
+        .map { _meta, f -> f }
+        .toList()
+        .filter { assessments -> assessments }
+        .map { assessments -> tuple([ id: 'cohort' ], [], assessments, []) }
 
     CURATIONSUMMARY (
         ch_summary_input
@@ -204,33 +206,12 @@ workflow PDEFINISHER {
     )
 
     emit:
-    curated_fasta              = AUTOMATED_PDE_CURATION.out.curated_fasta.mix(GFAPDEFINISHER.out.curated_fasta)
-    curated_agp                = AUTOMATED_PDE_CURATION.out.curated_agp.mix(GFAPDEFINISHER.out.curated_agp)
-    components_fasta           = AUTOMATED_PDE_CURATION.out.components_fasta.mix(GFAPDEFINISHER.out.components_fasta)
-    mitochondrial_fasta        = AUTOMATED_PDE_CURATION.out.mitochondrial_fasta.mix(GFAPDEFINISHER.out.mitochondrial_fasta)
+    curated_fasta              = GFAPDEFINISHER.out.curated_fasta
+    curated_agp                = GFAPDEFINISHER.out.curated_agp
+    components_fasta           = GFAPDEFINISHER.out.components_fasta
+    mitochondrial_fasta        = GFAPDEFINISHER.out.mitochondrial_fasta
     graph_evidence             = GFAPDEFINISHER.out.evidence
-    segregated_fastas          = AUTOMATED_PDE_CURATION.out.segregated_fastas
-    curation_audit             = AUTOMATED_PDE_CURATION.out.curation_audit
-    curated_pde_segments       = AUTOMATED_PDE_CURATION.out.curated_pde_segments
-    curated_repeats            = AUTOMATED_PDE_CURATION.out.curated_repeats
-    blueprint_json             = AUTOMATED_PDE_CURATION.out.blueprint_json
-    blueprint_md               = AUTOMATED_PDE_CURATION.out.blueprint_md
-    scorecard_json             = AUTOMATED_PDE_CURATION.out.scorecard_json
-    report_md                  = AUTOMATED_PDE_CURATION.out.report_md
-    validation_json            = AUTOMATED_PDE_CURATION.out.validation_json
-    validation_md              = AUTOMATED_PDE_CURATION.out.validation_md
-    curated_bam                = AUTOMATED_PDE_CURATION.out.curated_bam
-    curated_bai                = AUTOMATED_PDE_CURATION.out.curated_bai
-    best_core_motif            = AUTOMATED_PDE_CURATION.out.best_core_motif
-    core_motif_metrics_json    = AUTOMATED_PDE_CURATION.out.core_motif_metrics_json
-    grid_summary_tsv           = AUTOMATED_PDE_CURATION.out.grid_summary_tsv
-    best_auxiliary_motif       = AUTOMATED_PDE_CURATION.out.best_auxiliary_motif
-    bipartite_spacing_tsv      = AUTOMATED_PDE_CURATION.out.bipartite_spacing_tsv
-    motif_discovery_report_md  = AUTOMATED_PDE_CURATION.out.motif_discovery_report_md
-    fimo_genome_hits           = AUTOMATED_PDE_CURATION.out.fimo_genome_hits
-    fimo_annotated_hits        = AUTOMATED_PDE_CURATION.out.fimo_annotated_hits
-    motif_distribution_summary = AUTOMATED_PDE_CURATION.out.motif_distribution_summary
-    motif_distribution_report  = AUTOMATED_PDE_CURATION.out.motif_distribution_report
+    bam_evidence               = ch_bam_evidence
     summary_md                 = CURATIONSUMMARY.out.summary_md
     summary_tsv                = CURATIONSUMMARY.out.summary_tsv
     summary_json               = CURATIONSUMMARY.out.summary_json

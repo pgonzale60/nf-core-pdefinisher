@@ -1,8 +1,7 @@
 """Route-independent assessment of a delivered nuclear FASTA/AGP package.
 
-Both the BAM-evidence route (pde_evaluate_curation.py) and the graph-assisted route
-(scripts/gfapdefinisher_handoff.py) call assess_final_assembly(), so a given final
-FASTA/AGP plus end evidence receives the same classification whichever route made it.
+The graph-assisted route (scripts/gfapdefinisher_handoff.py) calls assess_final_assembly(),
+so a final FASTA/AGP plus end evidence receives one classification.
 
 End states, from the final sequence and explicit evidence only:
   germline_cap       canonical tract at the final tip, no somatic-boundary call

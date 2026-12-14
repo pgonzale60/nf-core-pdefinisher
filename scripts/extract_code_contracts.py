@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""Deterministically extract Nextflow topology, inter-module data contracts, and Python AST symbols into docs/CODE_CONTRACTS.md.
+"""Deterministically extract Nextflow topology and Python AST symbols into docs/CODE_CONTRACTS.md.
 
 Provides a zero-drift architectural map for developers and AI agents:
   1. Nextflow Workflow, Subworkflow & Module Topology (`include`, `take:`, `emit:`, `input:`, `output:`)
-  2. Inter-Module Data Contracts (rendered from `assets/schemas/curation_blueprint.schema.json` and
-     `assets/schemas/inter_module_tsv_contracts.json`)
-  3. Python Module AST Symbol Table (exact signatures, `#Lstart-Lend` line ranges, and 1-line docstrings
+  2. Python Module AST Symbol Table (exact signatures, `#Lstart-Lend` line ranges, and 1-line docstrings
      for all `.py` files under `modules/local/*/resources/usr/{bin,lib}/**/*.py`)
 
-Uses Python stdlib only (`ast`, `json`, `pathlib`, `re`, `argparse`, `subprocess`).
+Uses Python stdlib only (`ast`, `pathlib`, `re`, `argparse`, `subprocess`).
 
 Usage:
     python3 scripts/extract_code_contracts.py --all          # Regenerate docs/CODE_CONTRACTS.md
@@ -18,7 +16,6 @@ Usage:
 
 import argparse
 import ast
-import json
 import pathlib
 import re
 import subprocess
@@ -27,8 +24,6 @@ import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS_OUT = REPO_ROOT / "docs" / "CODE_CONTRACTS.md"
-BLUEPRINT_SCHEMA_PATH = REPO_ROOT / "assets" / "schemas" / "curation_blueprint.schema.json"
-TSV_CONTRACTS_PATH = REPO_ROOT / "assets" / "schemas" / "inter_module_tsv_contracts.json"
 
 INCLUDE_RE = re.compile(
     r"^\s*include\s*\{\s*([^}]+?)\s*\}\s*from\s*['\"]([^'\"]+)['\"]",
@@ -292,8 +287,7 @@ def render_code_contracts_markdown() -> str:
     lines.append("")
     lines.append("## Table of Contents")
     lines.append("1. [Nextflow Workflow, Subworkflow & Module Topology](#1-nextflow-workflow-subworkflow--module-topology)")
-    lines.append("2. [Inter-Module Data Contracts (JSON & TSV Schemas)](#2-inter-module-data-contracts-json--tsv-schemas)")
-    lines.append("3. [Python Module AST Symbol Table](#3-python-module-ast-symbol-table)")
+    lines.append("2. [Python Module AST Symbol Table](#2-python-module-ast-symbol-table)")
     lines.append("")
 
     # -------------------------------------------------------------------------
@@ -347,78 +341,9 @@ def render_code_contracts_markdown() -> str:
     lines.append("")
 
     # -------------------------------------------------------------------------
-    # SECTION 2: Inter-Module Data Contracts
+    # SECTION 2: Python Module AST Symbol Table
     # -------------------------------------------------------------------------
-    lines.append("## 2. Inter-Module Data Contracts (JSON & TSV Schemas)")
-    lines.append("")
-
-    bp_schema = json.loads(BLUEPRINT_SCHEMA_PATH.read_text(encoding="utf-8"))
-    tsv_contracts = json.loads(TSV_CONTRACTS_PATH.read_text(encoding="utf-8"))
-
-    lines.append("### 2.1 Curation Synthesis Blueprint (`assets/schemas/curation_blueprint.schema.json`)")
-    lines.append("")
-    lines.append(f"- **Schema URI:** `{bp_schema.get('$schema')}`")
-    lines.append("- **Producer:** `CURATIONSYNTHESIS` (`pde_curation_synthesis.py` -> `*.curation_manifest.json`)")
-    lines.append(
-        "- **Consumers:** `TARGETEDGAPASSEMBLY`, `TELOMEREWALKER`, `RDNACASSETTERESOLVER`, "
-        "`TRANSCHROMOSOMALLINKRESOLVER`, `CURATIONAGPGENERATOR`, `CURATIONEVALUATOR`"
-    )
-    req_keys = bp_schema.get("required", [])
-    lines.append(f"- **Required Top-Level Keys:** {', '.join(f'`{k}`' for k in req_keys)}")
-
-    defs = bp_schema.get("$defs", {})
-    step_enum = defs.get("terminusExecutionStepName", {}).get("enum", [])
-    status_enum = defs.get("terminusStatusEnum", {}).get("enum", [])
-    action_enum = defs.get("terminusActionEnum", {}).get("enum", [])
-    internal_actions = (
-        defs.get("internalActionCard", {})
-        .get("properties", {})
-        .get("action", {})
-        .get("enum", [])
-    )
-    rdna_actions = (
-        defs.get("rdnaActionCard", {})
-        .get("properties", {})
-        .get("action", {})
-        .get("enum", [])
-    )
-    scaffold_actions = (
-        defs.get("scaffoldActionCard", {})
-        .get("properties", {})
-        .get("action", {})
-        .get("enum", [])
-    )
-
-    lines.append(f"- **Domain 1 (`DOMAIN_INTERNAL`) Action Enum:** {', '.join(f'`{a}`' for a in internal_actions)}")
-    lines.append(f"- **Domain 2 (`DOMAIN_TERMINUS`) Classification / Status Enum:** {', '.join(f'`{s}`' for s in status_enum)}")
-    lines.append(f"- **Domain 2 (`DOMAIN_TERMINUS`) Action / Recommended Action Enum:** {', '.join(f'`{a}`' for a in action_enum)}")
-    lines.append(
-        f"- **Domain 2 (`execution_plan[].step`) Priority Step Enum:** {', '.join(f'`{s}`' for s in step_enum)}"
-    )
-    lines.append(f"- **Domain 3 (`DOMAIN_RDNA`) Action Enum:** {', '.join(f'`{a}`' for a in rdna_actions)}")
-    lines.append(f"- **Domain 4 (`DOMAIN_SCAFFOLD`) Action Enum:** {', '.join(f'`{a}`' for a in scaffold_actions)}")
-    lines.append("")
-
-    lines.append("### 2.2 Inter-Module TSV Contracts (`assets/schemas/inter_module_tsv_contracts.json`)")
-    lines.append("")
-    lines.append("| Contract TSV | Producer Module | Consumer Module(s) | Ordered Columns | Spliceable Statuses | Non-Spliceable / Vetoed Statuses |")
-    lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
-    for tsv_name, spec in tsv_contracts.get("contracts", {}).items():
-        prod = f"`{spec['producer_module']}`"
-        cons = ", ".join(f"`{c}`" for c in spec.get("consumer_modules", []))
-        cols = ", ".join(f"`{c}`" for c in spec.get("columns", []))
-        spliceable = (
-            ", ".join(f"`{s}`" for s in spec.get("spliceable_statuses", []))
-            or (", ".join(f"`{s}`" for s in spec.get("allowed_statuses", [])) if spec.get("allowed_statuses") else "—")
-        )
-        non_spliceable = ", ".join(f"`{s}`" for s in spec.get("non_spliceable_statuses", [])) or "—"
-        lines.append(f"| `{tsv_name}` | {prod} | {cons} | {cols} | {spliceable} | {non_spliceable} |")
-    lines.append("")
-
-    # -------------------------------------------------------------------------
-    # SECTION 3: Python Module AST Symbol Table
-    # -------------------------------------------------------------------------
-    lines.append("## 3. Python Module AST Symbol Table")
+    lines.append("## 2. Python Module AST Symbol Table")
     lines.append("")
     for py_path in discover_python_files():
         rel_path = str(py_path.relative_to(REPO_ROOT))
@@ -443,7 +368,7 @@ def render_code_contracts_markdown() -> str:
 
 
 def _has_relevant_staged_changes() -> bool:
-    """Return True if staged git changes touch `.nf`, `.py`, or `assets/schemas/*.json`."""
+    """Return True if staged git changes touch `.nf`, or `.py` files."""
     res = subprocess.run(
         ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMRD"],
         cwd=REPO_ROOT,
@@ -455,7 +380,6 @@ def _has_relevant_staged_changes() -> bool:
         if (
             line.endswith(".py")
             or line.endswith(".nf")
-            or line.startswith("assets/schemas/")
             or line == "docs/CODE_CONTRACTS.md"
         ):
             return True

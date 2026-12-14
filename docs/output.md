@@ -1,19 +1,17 @@
 # nf-core/pdefinisher outputs
 
-The workflow publishes results under `--outdir`. Each sample is delivered through either the BAM curation route or the graph-assisted route. A graph sample can also use a HiFi BAM to propose and apply approved gap patches. The cohort summary counts each delivered sample once.
+The workflow publishes results under `--outdir`. A sample with a graph (`gfa`) is delivered by the graph-assisted route, the only route that publishes a curated FASTA. A sample with a BAM publishes reconnaissance evidence under `bam_evidence/` and never a FASTA or AGP.
 
 ## Assembly and evidence files
 
 | Location                                             | Contents                                                                                                                                                                                                                             |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `curated_assembly/`                                  | Delivered assembly FASTA, corresponding AGP, and component FASTA. Reconstruct the sequence by applying the AGP to its components. BAM-route deliveries also publish the curation audit and segregated sequence FASTAs where present. |
+| `curated_assembly/`                                  | Delivered assembly FASTA, corresponding AGP, and component FASTA. Reconstruct the sequence by applying the AGP to its components. |
 | `mitochondrial_assembly/`                            | Separate mitochondrial FASTA when a mitochondrial record is identified.                                                                                                                                                              |
 | `curated_assembly/<sample>/graph_evidence/assembly/` | Packaged graph-assisted delivery, sequence gap inventory, unresolved join table, and source component coordinates when a reviewed recipe supplied them.                                                                              |
 | `curated_assembly/<sample>/graph_evidence/graph/`    | Graph candidate evidence, including alternative distal placements and the molecules associated with each proposed join when the graph runtime supports typed evidence.                                                               |
 | `curated_assembly/<sample>/graph_evidence/evidence/` | Phased family placements, curated end review, edit decisions, approved HiFi patch audit, and the final assembly assessment.                                                                                                          |
-| `curation_synthesis/`                                | Proposed curation actions and their evidence.                                                                                                                                                                                        |
-| `curation_evaluation/`                               | BAM-route per-sample scorecard and curation report.                                                                                                                                                                                  |
-| `curation_validation/`                               | BAM realignment and validation outputs when validation is enabled and applicable.                                                                                                                                                    |
+| `bam_evidence/`                                      | BAM-route evidence: `*.pde_segments.bed`, `*.final.grs_summary.tsv`, `*.fissions.tsv`, quantized and per-class coverage, DELFIES breakpoints, mosdepth summary, terminal soft-clip tables, teloclip overhangs and telomeric junction tables. |
 
 An approved graph edit records its chosen path, inward anchor and supporting molecules in the edit plan. A shared telomere family can support multiple candidate placements. The candidate records distinguish family or one-sided alignment support from molecules spanning a particular join.
 
@@ -41,6 +39,6 @@ Repeats at equal copy number in the input, terminal telomere tracts, repeat fami
 
 ## Cohort summary and run provenance
 
-`curation_summary/` contains Markdown, TSV and JSON summaries. The graph row uses the delivered assembly assessment. BAM-only measurements are unavailable in a graph-only row. The table identifies the delivery route for each sample.
+`curation_summary/` contains Markdown, TSV and JSON summaries. It covers graph-route deliveries and uses each delivered assembly assessment; BAM-route samples publish evidence only and are not in the summary.
 
-`pipeline_info/` records run parameters, software versions and execution metadata. The BAM route also publishes MultiQC when run with its report inputs. Consult the run trace and validation outputs when interpreting a change to the assembly.
+`pipeline_info/` records run parameters, software versions and execution metadata. Consult the run trace when interpreting a change to the assembly.

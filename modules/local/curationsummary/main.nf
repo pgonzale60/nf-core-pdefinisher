@@ -26,7 +26,7 @@ process CURATIONSUMMARY {
     def assess_arg = assessments ? "--assessments ${assessments}" : ""
     def val_arg = validations ? "--validations ${validations}" : ""
     """
-    # Tool: pde_curation_summary.py | Script-SHA: 247c9abf10325492
+    # Tool: pde_curation_summary.py | Script-SHA: 1a6e29efdc7756bd
     pde_curation_summary.py --version
     pde_curation_summary.py \\
         ${sc_arg} \\
