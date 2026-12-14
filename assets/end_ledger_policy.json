@@ -16,6 +16,16 @@
   "frozen_tip_scan_bp": 3000,
   "frozen_tip_max_offset_bp": 50,
   "arm_coverage_window_bp": 5000,
-  "port_evidence_kinds": ["satellite", "exclusion", "port"],
-  "max_listed_reads": 50
+  "port_evidence_kinds": [
+    "satellite",
+    "exclusion",
+    "port"
+  ],
+  "max_listed_reads": 50,
+  "tip_end_slack_bp": 100,
+  "somatic_tip_depth_ratio": 0.5,
+  "tip_depth_window_bp": 500,
+  "arm_depth_window_start_bp": 50000,
+  "arm_depth_window_end_bp": 150000,
+  "depth_bin_bp": 1000
 }

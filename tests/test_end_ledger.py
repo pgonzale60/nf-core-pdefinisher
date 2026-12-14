@@ -47,12 +47,17 @@ class Scenario:
         aln = te - ts
         self.paf.append("\t".join(map(str, [name, qlen, qs, qe, strand, chrom, CHROM_LEN, ts, te, aln, aln, mapq, "tp:A:P"])))
 
-    def run(self, *, ports=None, unitigs=None, chroms=None, assembly=None):
+    def run(self, *, ports=None, unitigs=None, chroms=None, assembly=None, policy=None):
         t = self.tmp
+        policy_path = POLICY
+        if policy:
+            import json
+            policy_path = t / "policy.json"
+            policy_path.write_text(json.dumps({**json.loads(POLICY.read_text()), **policy}))
         (t / "asm.fa").write_text("".join(f">{c}\n{s}\n" for c, s in (assembly or self.assembly).items()))
         (t / "reads.fa").write_text("".join(f">{n}\n{s}\n" for n, s in self.reads.items()))
         (t / "hifi.paf").write_text("\n".join(self.paf) + "\n")
-        cmd = ["--sample", "S", "--assembly", str(t / "asm.fa"), "--policy", str(POLICY), "--reads", str(t / "reads.fa"),
+        cmd = ["--sample", "S", "--assembly", str(t / "asm.fa"), "--policy", str(policy_path), "--reads", str(t / "reads.fa"),
                "--paf", f"hifi={t / 'hifi.paf'}", "--out", str(t / "ledger.tsv"), "--chromosomes", chroms or "",
                "--telomere-repeat", MOTIF]
         if ports:
@@ -235,3 +240,29 @@ def test_ledger_has_two_ends_per_requested_chromosome(tmp_path):
     assert sorted(rows) == [("I", "3p"), ("I", "5p"), ("II", "3p"), ("II", "5p")]
     with pytest.raises(SystemExit):
         sc.run(chroms="III")
+
+
+def frozen_tip_scenario(tmp_path, arm_reads):
+    sc = Scenario(tmp_path)
+    asm = dict(sc.assembly)
+    asm["I"] = asm["I"][:-300] + MOTIF * 50
+    for _ in range(16):  # reads ending at the telomere-terminated frozen tip
+        sc.read("I", "3p", "+", 0, 0)
+    for i in range(arm_reads):  # arm reads over the (scaled-down) arm-depth window
+        sc.add_paf(f"arm{i}", 27500, 0, 27500, "+", "I", 8000, 35500, 60)
+    # the 40 kb test chromosome needs a scaled-down arm window
+    row = sc.run(assembly=asm, policy={"arm_depth_window_start_bp": 5000, "arm_depth_window_end_bp": 30000})[("I", "3p")]
+    return row
+
+
+def test_frozen_tip_at_arm_coverage_is_provisional_not_cap(tmp_path):
+    row = frozen_tip_scenario(tmp_path, arm_reads=16)
+    assert row["call"] == "PROVISIONAL" and row["patch_source"] == "."
+    assert "possible somatic healing site" in row["notes"]
+    assert row["tract_ended_reads"] == "16" and row["crossing_reads"] == "0"
+
+
+def test_frozen_tip_below_arm_coverage_stays_cap(tmp_path):
+    row = frozen_tip_scenario(tmp_path, arm_reads=60)
+    assert row["call"] == "CAP" and row["patch_source"].startswith("frozen:I:")
+    assert row["tract_ended_reads"] == "16"

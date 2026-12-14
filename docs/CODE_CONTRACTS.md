@@ -620,18 +620,21 @@
 | `best_molecules` | `function` | `L223-L239` | `def best_molecules(alns_by_chrom, chrom, tlen, end, seqs, records_by_read, finder, policy, source)` | One Molecule per read: foldback anchor preferred, else the outermost anchored record. |
 | `cluster_by_cut` | `function` | `L242-L249` | `def cluster_by_cut(mols, window)` | — |
 | `arm_depth` | `function` | `L252-L268` | `def arm_depth(alns_by_chrom, chrom, tlen, end, site, policy)` | Mean molecule depth in the arm window proximal to the anchor of the site. |
-| `frac_long` | `function` | `L271-L274` | `def frac_long(lengths, needed)` | — |
-| `fmt_slice` | `function` | `L277-L278` | `def fmt_slice(kind, rec, lo, hi, strand)` | — |
-| `frozen_tip` | `function` | `L283-L300` | `def frozen_tip(seq, end, finder, policy)` | Terminal tract on the frozen chromosome end: (repeats, start, end) in chromosome coords, or None. |
-| `blank_row` | `function` | `L303-L310` | `def blank_row(sample, chrom, end, commands)` | — |
-| `anchor_text` | `function` | `L313-L316` | `def anchor_text(m)` | — |
-| `list_ids` | `function` | `L319-L323` | `def list_ids(ids, limit)` | — |
-| `ladder_end` | `function` | `L326-L467` | `def ladder_end(ctx, chrom, end)` | — |
-| `load_ports` | `function` | `L470-L479` | `def load_ports(path, policy)` | — |
-| `index_alns` | `function` | `L482-L487` | `def index_alns(records)` | — |
-| `build_context` | `function` | `L490-L513` | `def build_context(args)` | — |
-| `chromosome_list` | `function` | `L516-L521` | `def chromosome_list(arg, assembly)` | — |
-| `main` | `function` | `L524-L546` | `def main(argv=None)` | — |
+| `depth_bins` | `function` | `L271-L285` | `def depth_bins(alns_by_chrom, chrom, lo, hi, bin_bp, min_mapq)` | Per-bin mean depth (primary alignments, MAPQ >= min_mapq) over [lo, hi) of chrom. |
+| `median` | `function` | `L288-L291` | `def median(xs)` | — |
+| `tip_vs_arm_depth` | `function` | `L294-L302` | `def tip_vs_arm_depth(alns_by_chrom, chrom, tlen, end, policy)` | (tip mean depth, arm median depth or None) for the frozen tip. |
+| `frac_long` | `function` | `L305-L308` | `def frac_long(lengths, needed)` | — |
+| `fmt_slice` | `function` | `L311-L312` | `def fmt_slice(kind, rec, lo, hi, strand)` | — |
+| `frozen_tip` | `function` | `L317-L334` | `def frozen_tip(seq, end, finder, policy)` | Terminal tract on the frozen chromosome end: (repeats, start, end) in chromosome coords, or None. |
+| `blank_row` | `function` | `L337-L344` | `def blank_row(sample, chrom, end, commands)` | — |
+| `anchor_text` | `function` | `L347-L350` | `def anchor_text(m)` | — |
+| `list_ids` | `function` | `L353-L357` | `def list_ids(ids, limit)` | — |
+| `ladder_end` | `function` | `L360-L512` | `def ladder_end(ctx, chrom, end)` | — |
+| `load_ports` | `function` | `L515-L524` | `def load_ports(path, policy)` | — |
+| `index_alns` | `function` | `L527-L532` | `def index_alns(records)` | — |
+| `build_context` | `function` | `L535-L558` | `def build_context(args)` | — |
+| `chromosome_list` | `function` | `L561-L566` | `def chromosome_list(arg, assembly)` | — |
+| `main` | `function` | `L569-L591` | `def main(argv=None)` | — |
 
 ### `modules/local/extractgapevidence/resources/usr/bin/pde_extract_gap_evidence.py`
 

@@ -268,6 +268,40 @@ def arm_depth(alns_by_chrom, chrom, tlen, end, site, policy):
     return total / (hi_c - lo_c)
 
 
+def depth_bins(alns_by_chrom, chrom, lo, hi, bin_bp, min_mapq):
+    """Per-bin mean depth (primary alignments, MAPQ >= min_mapq) over [lo, hi) of chrom."""
+    n = hi - lo
+    if n <= 0:
+        return []
+    diff = [0] * (n + 1)
+    for a in alns_by_chrom.get(chrom, ()):
+        if a.mapq >= min_mapq and a.te > lo and a.ts < hi:
+            diff[max(a.ts, lo) - lo] += 1
+            diff[min(a.te, hi) - lo] -= 1
+    depth, run = [], 0
+    for i in range(n):
+        run += diff[i]
+        depth.append(run)
+    return [sum(depth[i:i + bin_bp]) / len(depth[i:i + bin_bp]) for i in range(0, n, bin_bp)]
+
+
+def median(xs):
+    xs = sorted(xs)
+    m = len(xs) // 2
+    return None if not xs else xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
+
+
+def tip_vs_arm_depth(alns_by_chrom, chrom, tlen, end, policy):
+    """(tip mean depth, arm median depth or None) for the frozen tip."""
+    w, b, mq = policy["tip_depth_window_bp"], policy["depth_bin_bp"], policy["min_mapq"]
+    s, e = policy["arm_depth_window_start_bp"], min(policy["arm_depth_window_end_bp"], tlen)
+    tip_lo, tip_hi = (tlen - w, tlen) if end == "3p" else (0, w)
+    arm_lo, arm_hi = (tlen - e, tlen - s) if end == "3p" else (s, e)
+    tip = depth_bins(alns_by_chrom, chrom, max(tip_lo, 0), tip_hi, w, mq)
+    arm = median(depth_bins(alns_by_chrom, chrom, max(arm_lo, 0), arm_hi, b, mq))
+    return (tip[0] if tip else 0.0), arm
+
+
 def frac_long(lengths, needed):
     if not lengths:
         return None
@@ -330,22 +364,33 @@ def ladder_end(ctx, chrom, end):
     row = blank_row(sample, chrom, end, ctx["commands"])
     notes = []
 
-    # rung 1
+    # rung 1, with the same somatic check as any other cluster: a telomere-terminated tip at arm coverage
+    # is a healing site, not evidence of a germline cap
     ft = frozen_tip(seq, end, ctx["finder"], p)
+    read_mols = []
+    for label, (alns_by_chrom, by_read) in ctx["read_alns"].items():
+        read_mols += best_molecules(alns_by_chrom, chrom, tlen, end, ctx["seqs"], by_read, ctx["finder"], p, label)
     if ft:
         units, lo, hi = ft
+        n_tip = sum(1 for m in read_mols if tip_distance(m.aln, end) >= -p["tip_end_slack_bp"])
+        crossing = len({m.name for m in read_mols if m.ext >= p["crossing_min_beyond_bp"]})
+        call, why = "CAP", "rung1:frozen_tip_carries_tract"
+        if n_tip >= p["somatic_cluster_min_reads"]:
+            tip_depth, arm = tip_vs_arm_depth(ctx["pooled_alns"], chrom, tlen, end, p)
+            if arm is None or arm <= 0 or tip_depth >= p["somatic_tip_depth_ratio"] * arm:
+                call = "PROVISIONAL"
+                why = "rung1:frozen tip at arm coverage: possible somatic healing site"
+                why += f";tip_depth={tip_depth:.1f};arm_depth={'NA' if arm is None else f'{arm:.1f}'}"
+        patch = fmt_slice("frozen", chrom, max(0, lo - (p["min_flank_bp"] if end == "3p" else 0)),
+                          min(tlen, hi + (p["min_flank_bp"] if end == "5p" else 0)), "+")
         row.update(
-            call="CAP", terminal_structure="linear", cap_reads=chrom, tract_repeats=units,
-            flank_anchor=f"{chrom}:{lo}-{hi};frozen_tip", notes="rung1:frozen_tip_carries_tract",
-            patch_source=fmt_slice("frozen", chrom, max(0, lo - (p["min_flank_bp"] if end == "3p" else 0)),
-                                   min(tlen, hi + (p["min_flank_bp"] if end == "5p" else 0)), "+"),
+            call=call, terminal_structure="linear", cap_reads=chrom, tract_repeats=units,
+            flank_anchor=f"{chrom}:{lo}-{hi};frozen_tip", notes=why,
+            patch_source=patch if call == "CAP" else ".", crossing_reads=crossing, tract_ended_reads=n_tip,
         )
         return row
 
     # reads (rung 2/3)
-    read_mols = []
-    for label, (alns_by_chrom, by_read) in ctx["read_alns"].items():
-        read_mols += best_molecules(alns_by_chrom, chrom, tlen, end, ctx["seqs"], by_read, ctx["finder"], p, label)
     tract_mols = [m for m in read_mols if m.repeats]
     clusters = cluster_by_cut(tract_mols, p["cluster_window_bp"])
     qual_clusters = [c for c in clusters if any(m.repeats >= p["min_tract_repeats"] for m in c)]
