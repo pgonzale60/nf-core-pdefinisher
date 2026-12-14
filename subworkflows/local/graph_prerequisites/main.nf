@@ -154,4 +154,6 @@ workflow GRAPH_PREREQUISITES {
     tiara       = TIARA.out.classifications
     barrnap     = BARRNAP_GFA.out.gff
     end_archive = TELOMEREENDCLUSTERS_SUMMARIZE.out.end_archive
+    fished_reads = FISHTELOMERICREADS.out.reads // [ val(meta), path(broad_telomeric_reads.fasta.gz) ]; absent for samples with a pre-supplied end_archive
+    unitigs      = GFATOFASTA.out.fasta         // [ val(meta), path(unitigs.fasta) ]; only for samples lacking a pre-supplied tiara or barrnap
 }
