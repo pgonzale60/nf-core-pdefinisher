@@ -154,12 +154,47 @@ def test_delivery_assessment_uses_package_agp_provenance(tmp_path):
     delivery = tmp_path / "package"
     package(fasta, delivery, {"I"}, "TTAGGC", 3)
 
-    result = gfapdefinisher_handoff.assess_delivery(
-        delivery, {"I"}, "TTAGGC", 3, tmp_path, {"count": 0, "bp": 0, "per_edit": {}})
+    result = gfapdefinisher_handoff.assess_delivery(delivery, {"I"}, "TTAGGC", 3, tmp_path)
 
-    assert json.loads((tmp_path / "final_assembly_assessment.json").read_text())["introduced_duplications"]["count"] == 0
     assert result["mitochondrial_records"] == ["MT"]
     assert result["end_caps_complete"]
     assert [gap["basis"] for gap in result["unsupported_nuclear_gaps"]] == ["contig/no/na"]
     assert not result["finished_germline_t2t"]
     assert (tmp_path / "final_assembly_ends.tsv").read_text().splitlines()[1].startswith("I\t5p\t")
+
+
+def guard_plan(parts):
+    return {"objects": {"I": {"parts": parts}}}
+
+
+def test_guard_accepts_reverse_source_slices_and_declared_gaps(tmp_path):
+    fasta = tmp_path / "out.fa"
+    fasta.write_text(">I\nCCGGGNNNNAAC\n")
+    sources = {"hifi": {"r1": "GTTCCCCGGT"}, "reference": {"I": "ACGTAACCGT"}}
+    parts = [
+        {"start": 0, "end": 5, "source": "hifi", "record": "r1", "strand": "-", "source_start": 1, "source_end": 6},
+        {"start": 5, "end": 9, "gap": "source_gap"},
+        {"start": 9, "end": 12, "source": "reference", "record": "I", "strand": "+", "source_start": 4, "source_end": 7},
+    ]
+    gfapdefinisher_handoff.verify_verbatim(fasta, guard_plan(parts), sources)
+
+
+def test_guard_rejects_bases_that_differ_from_their_cited_source(tmp_path):
+    fasta = tmp_path / "out.fa"
+    fasta.write_text(">I\nACGTT\n")
+    part = {"start": 0, "end": 5, "source": "hifi", "record": "r1", "strand": "+", "source_start": 0, "source_end": 5}
+    with pytest.raises(ValueError, match="not a verbatim slice of hifi:r1:0-5"):
+        gfapdefinisher_handoff.verify_verbatim(fasta, guard_plan([part]), {"hifi": {"r1": "ACGTA"}})
+
+
+def test_guard_rejects_bases_no_part_accounts_for_and_non_n_gaps(tmp_path):
+    fasta = tmp_path / "out.fa"
+    fasta.write_text(">I\nACGTAGGGG\n")
+    part = {"start": 0, "end": 5, "source": "reference", "record": "I", "strand": "+", "source_start": 0, "source_end": 5}
+    sources = {"reference": {"I": "ACGTAGGGG"}}
+    with pytest.raises(ValueError, match="stops at 5 of 9"):
+        gfapdefinisher_handoff.verify_verbatim(fasta, guard_plan([part]), sources)
+    with pytest.raises(ValueError, match="declared an N gap but carries bases"):
+        gfapdefinisher_handoff.verify_verbatim(fasta, guard_plan([part, {"start": 5, "end": 9, "gap": "unknown"}]), sources)
+    with pytest.raises(ValueError, match="has no source plan"):
+        gfapdefinisher_handoff.verify_verbatim(fasta, {"objects": {}}, sources)

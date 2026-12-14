@@ -18,6 +18,11 @@ from final_assessment import MITOCHONDRIAL_IDS, terminal_repeats  # noqa: E402
 
 
 GAP = re.compile("N+", re.IGNORECASE)
+COMPLEMENT = str.maketrans("ACGTacgt", "TGCAtgca")
+
+
+def reverse_complement(sequence):
+    return sequence.translate(COMPLEMENT)[::-1]
 
 
 def read_fasta(path):
@@ -80,6 +85,23 @@ def assembly_intervals(seq, plan):
         offset = gap.end()
     if offset < len(seq):
         yield offset, len(seq), None
+
+
+def reference_layout(sequences, reference_digest):
+    """Plan in which every non-gap base comes from the same record of the curated reference."""
+    objects = {}
+    for name, seq in sequences.items():
+        parts = []
+        for start, end, gap in assembly_intervals(seq, None):
+            part = {"start": start, "end": end}
+            if gap:
+                part["gap"] = gap
+            else:
+                part.update(source="reference", record=name, strand="+", source_start=start, source_end=end)
+            parts.append(part)
+        objects[name] = {"parts": parts}
+    return {"version": 1, "coordinate_system": "zero-based half-open in the oriented source",
+            "sources": {"reference": reference_digest}, "objects": objects}
 
 
 def append_layout_slice(parts, obj, start, end, offset):

@@ -4,8 +4,7 @@ import csv
 import hashlib
 import json
 
-from approved_hifi_patches import reverse_complement
-from package_reviewed_assembly import read_fasta, sha256
+from package_reviewed_assembly import read_fasta, reverse_complement, sha256
 
 MIN_ANCHOR_BP = 30
 GRAPH_SOURCES = {"primary", "raw"}

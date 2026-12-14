@@ -11,173 +11,141 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_approve
-from approved_hifi_patches import apply_approved_patches, reverse_complement
-from curation_edit_plan import graph_proposals
-from package_reviewed_assembly import read_fasta, sha256
-from test_graph_closure_approvals import run_decide, scenario, typed_end
+import gfapdefinisher_handoff
+from package_reviewed_assembly import read_fasta, reference_layout, reverse_complement
 
 POLICY = json.loads((Path(__file__).resolve().parents[1] / "assets/auto_approve_policy.json").read_text())
+MOTIF = "TTAGGC"
+rng = random.Random(5)
 
 
-def draft(s, row=None, **policy):
-    row = row or s["row"]
-    reference = dict(read_fasta(s["reference"]))
-    proposals = graph_proposals({name: len(seq) for name, seq in reference.items()}, [row])
-    return auto_approve.closure_approvals(
-        proposals, typed_end(row), json.loads(s["plan"].read_text()), reference, dict(read_fasta(s["reviewed"])),
-        {"I"}, {**POLICY, "anchor_bp": 40, **policy})
+def dna(n):
+    return "".join(rng.choices("ACGT", k=n))
 
 
-def test_a_resolved_end_is_drafted_from_the_scaffold_path_without_typed_evidence(tmp_path):
-    s = scenario(tmp_path)
-    row = {**s["row"], "category": "resolved"}
-    reference = dict(read_fasta(s["reference"]))
-    proposals = graph_proposals({name: len(seq) for name, seq in reference.items()}, [row])
-    closures, decisions = auto_approve.closure_approvals(
-        proposals, {}, json.loads(s["plan"].read_text()), reference, dict(read_fasta(s["reviewed"])), {"I"},
-        {**POLICY, "anchor_bp": 40})
-    assert decisions[0]["decision"] == "approved" and closures[0]["port"] == "cap-"
-    s["approvals"].write_text(json.dumps(auto_approve.closure_document(closures, s["reference"], s["graph"], s["recipe"])))
-    assert run_decide(tmp_path, s, row, typed=False)["graph_closure_approvals"][0]["status"] == "accepted"
+CORE = dna(3000)
+EXT3 = dna(200)
+TRACT3 = MOTIF * 40
+READ3 = CORE[-1500:] + EXT3 + TRACT3
+EXT5 = dna(150)
+TRACT5 = reverse_complement(MOTIF) * 40
+READ5 = reverse_complement(TRACT5 + EXT5 + CORE[:1500])
 
 
-def test_drafted_closure_passes_the_reviewed_approval_vetoes(tmp_path):
-    s = scenario(tmp_path)
-    closures, decisions = draft(s)
-    assert decisions == [{"item": "graph_end", "id": "S:5p", "decision": "approved", "reason": "policy_criteria_met"}]
-    assert closures[0]["port"] == "cap-" and closures[0]["molecule_ids"] == ["r1", "r2"]
-    s["approvals"].write_text(json.dumps(auto_approve.closure_document(closures, s["reference"], s["graph"], s["recipe"])))
-    plan = run_decide(tmp_path, s)
-    assert plan["graph_closure_approvals"][0]["status"] == "accepted"
+def row(end, source, call="CAP", tract="40", crossing="3", **extra):
+    return {"sample": "S", "chrom": "I", "end": end, "call": call, "patch_source": source, "tract_repeats": tract,
+            "crossing_reads": crossing, "tract_ended_reads": "3", "somatic_cluster": ".", **extra}
 
 
-@pytest.mark.parametrize(("change", "policy", "reason"), [
-    ({}, {"min_distinguishing_molecules": 2}, "too_few_distinguishing_spanning_molecules"),
-    ({}, {"exclude_categories": ["shared"]}, "excluded_category_shared"),
-    ({"curated_end_candidates": "I:5p:+:0:0:10"}, {}, "no_unique_nuclear_placement"),
-    ({"curated_end_candidates": "I:5p:+:0:0:60;I:3p:-:0:0:60"}, {}, "several_curated_placements"),
-    ({"candidate_endings": "cap-[partial,reads:3];alt-[reads:1]"}, {}, "partial_walk_cannot_approve_join"),
-    ({"candidate_endings": "alt-[reads:3];cap-[reads:1]"}, {}, "port_not_at_reviewed_chromosome_end"),
+R3 = f"read:r3:0-{len(READ3)}:+"
+R5 = f"read:r5:0-{len(READ5)}:-"
+SOURCES = {"hifi": {"r3": READ3, "r5": READ5}}
+
+
+def run(rows, sources=None, chrom=CORE, policy=POLICY):
+    records = {"I": chrom}
+    layout = reference_layout(records, "0" * 64)
+    fetch = lambda label, record: (sources if sources is not None else SOURCES).get(label, {}).get(record)
+    applied, proposals, decisions = auto_approve.apply_end_edits(rows, records, layout, fetch, MOTIF, policy)
+    return records["I"], layout, applied, proposals, decisions
+
+
+def test_ladder_cap_extends_the_three_prime_end_with_the_cited_read_bytes():
+    final, layout, applied, proposals, _ = run([row("3p", R3)])
+    assert final == CORE + EXT3 + TRACT3 and not proposals
+    assert applied[0]["added_bp"] == len(EXT3 + TRACT3)
+    last = layout["objects"]["I"]["parts"][-1]
+    assert (last["source"], last["record"], last["strand"]) == ("hifi", "r3", "+")
+    assert (last["source_start"], last["source_end"]) == (len(READ3) - len(EXT3 + TRACT3), len(READ3))
+    assert layout["objects"]["I"]["caps"]["3p"] == {"source": "hifi", "record": "r3"}
+
+
+def test_ladder_cap_extends_the_five_prime_end_from_a_reverse_strand_read():
+    final, layout, *_ = run([row("5p", R5)])
+    assert final == TRACT5 + EXT5 + CORE
+    first = layout["objects"]["I"]["parts"][0]
+    assert (first["strand"], first["end"]) == ("-", len(TRACT5 + EXT5))
+    assert gfapdefinisher_handoff.oriented_source_slice(READ5, "-", first["source_start"], first["source_end"]) == TRACT5 + EXT5
+
+
+def test_both_ends_are_edited_and_the_result_is_verbatim(tmp_path):
+    final, layout, applied, *_ = run([row("5p", R5), row("3p", R3)])
+    assert final == TRACT5 + EXT5 + CORE + EXT3 + TRACT3 and len(applied) == 2
+    fasta = tmp_path / "out.fa"
+    fasta.write_text(f">I\n{final}\n")
+    gfapdefinisher_handoff.verify_verbatim(fasta, layout, {**SOURCES, "reference": {"I": CORE}})
+
+
+def test_a_motif_only_patch_source_is_rejected_with_no_flank_anchor():
+    synthetic = MOTIF * 100
+    final, layout, applied, proposals, _ = run([row("3p", f"read:rm:0-{len(synthetic)}:+")], {"hifi": {"rm": synthetic}})
+    assert final == CORE and not applied
+    assert proposals[0]["reason"] == "flank_anchor_not_found_in_patch_source"
+
+
+def test_extension_without_a_telomere_tract_is_rejected():
+    read = CORE[-1500:] + dna(300)
+    final, _, applied, proposals, _ = run([row("3p", f"read:rn:0-{len(read)}:+")], {"hifi": {"rn": read}})
+    assert final == CORE and not applied
+    assert proposals[0]["reason"] == "added_sequence_does_not_end_in_a_full_telomere_tract"
+
+
+@pytest.mark.parametrize(("changes", "reason"), [
+    ({"tract": "12"}, "tract_repeats_below_ladder_minimum"),
+    ({"tract": "."}, "tract_repeats_below_ladder_minimum"),
+    ({"crossing": "1"}, "fewer_than_ladder_minimum_molecules_beyond_somatic_cluster"),
+    ({"crossing": ""}, "fewer_than_ladder_minimum_molecules_beyond_somatic_cluster"),
+    ({"call": "PROVISIONAL", "crossing": "1"}, "call_provisional_is_not_cap"),
+    ({"call": "SATELLITE_PORT"}, "call_satellite_port_is_not_cap"),
+    ({"source": f"frozen:I:0-{len(CORE)}:+"}, "patch_source_frozen_is_not_a_read_or_unitig"),
+    ({"source": "."}, "no_patch_source_slice"),
 ])
-def test_drafts_abstain_with_a_reason(tmp_path, change, policy, reason):
-    s = scenario(tmp_path)
-    closures, decisions = draft(s, {**s["row"], **change}, **policy)
-    assert closures == []
-    assert decisions[0]["decision"] == "abstained" and decisions[0]["reason"] == reason
+def test_rows_below_the_ladder_become_proposals_and_change_nothing(changes, reason):
+    source = changes.pop("source", R3)
+    final, _, applied, proposals, decisions = run([row("3p", source, **changes)])
+    assert final == CORE and not applied
+    assert proposals[0]["reason"] == reason
+    assert decisions[0]["decision"] == "proposed"
 
 
-@pytest.mark.parametrize(("second", "reasons"), [
-    ("I:5p:+:0:0:60", {"S:5p": "curated_end_claimed_by_several_graph_ends",
-                       "T:3p": "curated_end_claimed_by_several_graph_ends"}),
-    # A shared subtelomere placed on two curated ends does not block the end placed there alone.
-    ("I:5p:+:0:0:60;I:3p:-:0:0:60", {"S:5p": "policy_criteria_met", "T:3p": "several_curated_placements"}),
-])
-def test_a_curated_end_claimed_by_two_uniquely_placed_graph_ends_abstains(tmp_path, second, reasons):
-    s = scenario(tmp_path)
-    reference = dict(read_fasta(s["reference"]))
-    rows = [s["row"], {**s["row"], "end_id": "T:3p", "curated_end_candidates": second}]
-    proposals = graph_proposals({name: len(seq) for name, seq in reference.items()}, rows)
-    _, decisions = auto_approve.closure_approvals(
-        proposals, {**typed_end(rows[0]), **typed_end(rows[1])}, json.loads(s["plan"].read_text()), reference,
-        dict(read_fasta(s["reviewed"])), {"I"}, {**POLICY, "anchor_bp": 40})
-    assert {d["id"]: d["reason"] for d in decisions} == reasons
+def test_single_molecule_provisional_end_is_a_proposal_not_an_edit():
+    final, _, applied, proposals, _ = run([row("3p", R3, call="PROVISIONAL", crossing="1")])
+    assert final == CORE and not applied
+    assert (proposals[0]["call"], proposals[0]["chrom"], proposals[0]["end"]) == ("PROVISIONAL", "I", "3p")
 
 
-def test_anchor_slides_inward_past_a_repeated_window(tmp_path):
-    s = scenario(tmp_path)
-    reference = dict(read_fasta(s["reference"]))["I"]
-    # Repeat the outermost 40 bp elsewhere in the chromosome so the first window is not unique.
-    s["reference"].write_text(f">I\n{reference}{reference[:40]}\n>scaffold_MT\nACGT\n")
-    s["row"]["curated_end_alignment_spans"] = '[{"record":"I","side":"5p","strand":"+","start":0,"end":124,"mapq":60}]'
-    closures, _ = draft(s, anchor_step_bp=4)
-    assert closures and closures[0]["inward_anchor"]["start"] > 0
+def test_open_end_without_a_slice_is_not_even_proposed():
+    _, _, applied, proposals, decisions = run([row("3p", ".", call="OPEN")])
+    assert not applied and not proposals and decisions[0]["decision"] == "none"
 
 
-def finish_fixture(tmp_path, strand="+"):
-    rng = random.Random(7)
-    seq = lambda n: "".join(rng.choices("ACGT", k=n))
-    cap5, body, cap3 = "GCCTAA" * 100 + seq(400), seq(3000), seq(400) + "TTAGGC" * 100
-    scaffold = cap5 + body + "N" * 50 + body[:100] + cap3
-    stored = scaffold if strand == "+" else reverse_complement(scaffold)
-    (tmp_path / "scaffolds.fasta").write_text(f">s1\n{stored}\n")
-    a, b = len(cap5), len(scaffold) - len(cap3)
-    agp = ["##agp-version 2.1"]
-    if strand == "+":
-        agp += [f"s1\t1\t{a}\t1\tW\tu5\t1\t{a}\t+", f"s1\t{a + 1}\t{b - 50}\t2\tW\tu_mid\t1\t{b - 50 - a}\t+",
-                f"s1\t{b - 49}\t{b}\t3\tU\t50\tscaffold\tyes\tna", f"s1\t{b + 1}\t{len(scaffold)}\t4\tW\tu3\t1\t{len(cap3)}\t+"]
-    else:
-        agp += [f"s1\t1\t{len(cap3)}\t1\tW\tu3\t1\t{len(cap3)}\t-"]
-        agp += [f"s1\t{len(scaffold) - a + 1}\t{len(scaffold)}\t4\tW\tu5\t1\t{a}\t-"]
-    (tmp_path / "scaffolds.agp").write_text("\n".join(agp) + "\n")
-    (tmp_path / "graph.gfa").write_text(f"S\tu5\t{cap5}\nS\tu3\t{cap3}\nS\tu_mid\t{body}\n")
-    (tmp_path / "reference.fa").write_text(f">I\n{body}\n>II\n{seq(500)}\n")
-    paf = [("s1", len(scaffold), 0, 3000, strand, "I", 3000, 0, 3000, 2990, 3000, 60)]
-    return paf
+def test_no_ledger_applies_nothing():
+    final, layout, applied, proposals, decisions = run([])
+    assert final == CORE and not (applied or proposals or decisions)
+    assert layout["objects"]["I"]["parts"] == [{"start": 0, "end": len(CORE), "source": "reference", "record": "I",
+                                                "strand": "+", "source_start": 0, "source_end": len(CORE)}]
 
 
-@pytest.mark.parametrize("strand", ["+", "-"])
-def test_recipe_takes_the_covering_scaffold_and_orients_its_graph_caps(tmp_path, strand):
-    paf = finish_fixture(tmp_path, strand)
-    recipe, reasons = auto_approve.build_recipe(
-        tmp_path / "scaffolds.fasta", tmp_path / "scaffolds.agp", paf, tmp_path / "reference.fa",
-        tmp_path / "graph.gfa", {"I", "II"}, "TTAGGC", POLICY)
-    [entry] = recipe["chromosomes"]
-    assert entry["parts"] == [{"source": "finish", "record": "s1", "strand": strand}]
-    assert entry["cap_5p"] == {"source": "primary", "record": "u5", "strand": "+"}
-    assert entry["cap_3p"] == {"source": "primary", "record": "u3", "strand": "+"}
-    assert entry["gap_count"] == 1
-    assert reasons == {"I": "caps:5p,3p", "II": "no_finish_scaffold_covers_chromosome"}
-    assert recipe["reference_sha256"] == sha256(tmp_path / "reference.fa")
+def test_a_cited_record_that_cannot_be_found_or_is_ambiguous_is_not_applied():
+    assert run([row("3p", R3)], {})[3][0]["reason"] == "patch_source_record_not_found"
+    both = {"hifi": {"r3": READ3}, "ont": {"r3": READ3}}
+    assert run([row("3p", R3)], both)[3][0]["reason"] == "patch_source_record_in_several_inputs"
 
 
-def test_recipe_skips_rival_scaffolds_and_untelomeric_ends(tmp_path):
-    paf = finish_fixture(tmp_path)
-    rival = [("s2", *paf[0][1:])]
-    _, reasons = auto_approve.build_recipe(
-        tmp_path / "scaffolds.fasta", tmp_path / "scaffolds.agp", paf + rival, tmp_path / "reference.fa",
-        tmp_path / "graph.gfa", {"I"}, "TTAGGC", POLICY)
-    assert reasons["I"] == "rival_finish_scaffolds_cover_chromosome"
-    _, reasons = auto_approve.build_recipe(
-        tmp_path / "scaffolds.fasta", tmp_path / "scaffolds.agp", paf, tmp_path / "reference.fa",
-        tmp_path / "graph.gfa", {"I"}, "TTAGGG", POLICY)
-    assert reasons["I"] == "5p:scaffold_end_lacks_telomere_tract;3p:scaffold_end_lacks_telomere_tract"
+def test_guard_fails_when_the_source_bytes_differ_from_the_applied_edit(tmp_path):
+    final, layout, *_ = run([row("3p", R3)])
+    fasta = tmp_path / "out.fa"
+    fasta.write_text(f">I\n{final}\n")
+    sources = {"hifi": {"r3": READ3[:-1] + ("A" if READ3[-1] != "A" else "C")}, "reference": {"I": CORE}}
+    with pytest.raises(ValueError, match="not a verbatim slice of hifi:r3"):
+        gfapdefinisher_handoff.verify_verbatim(fasta, layout, sources)
 
 
-def test_recipe_keeps_a_chromosome_whose_scaffold_reaches_one_telomere(tmp_path):
-    paf = finish_fixture(tmp_path)
-    gfa = tmp_path / "graph.gfa"
-    gfa.write_text(gfa.read_text().replace("TTAGGC\nS\tu_mid", "TTAGGCA\nS\tu_mid"))  # u3 now overhangs the scaffold
-    recipe, reasons = auto_approve.build_recipe(
-        tmp_path / "scaffolds.fasta", tmp_path / "scaffolds.agp", paf, tmp_path / "reference.fa",
-        gfa, {"I"}, "TTAGGC", POLICY)
-    [entry] = recipe["chromosomes"]
-    assert "cap_3p" not in entry and entry["cap_5p"]["record"] == "u5"
-    assert reasons["I"] == "caps:5p;open_3p:terminal_unitig_trimmed_in_scaffold"
-
-
-def test_curate_errors_map_to_the_recipe_chromosome():
-    recipe = {"chromosomes": [{"name": "I", "parts": [{"source": "finish", "record": "s1"}],
-                               "cap_5p": {"record": "u5"}, "cap_3p": {"record": "u3"}}]}
-    assert auto_approve.curate_failure_record(recipe, "Curation failed: Missing sequence for u3") == "I"
-    assert auto_approve.curate_failure_record(recipe, "Curation failed: s10: unknown") is None
-
-
-def test_every_valid_patch_payload_is_approved_and_still_lifted(tmp_path):
-    s = scenario(tmp_path)
-    document, decisions = auto_approve.patch_approvals(s["reference"], s["manifests"], s["payloads"])
-    assert [d["decision"] for d in decisions] == ["approved"]
-    approvals = tmp_path / "auto_patches.json"
-    approvals.write_text(json.dumps(document))
-    evidence = tmp_path / "evidence"
-    evidence.mkdir()
-    _, _, results = apply_approved_patches(s["reference"], s["reviewed"], s["plan"], s["manifests"], s["payloads"],
-                                           approvals, tmp_path, evidence)
-    assert results[0]["status"] == "applied"
-    (s["payloads"] / "gap1.fa").write_text(">gap1\nNNNN\n")
-    _, decisions = auto_approve.patch_approvals(s["reference"], s["manifests"], s["payloads"])
-    assert decisions[0]["reason"] == "invalid_patch_fasta"
+def test_policy_carries_the_ladder_defaults_and_no_fill_settings():
+    assert (POLICY["min_tract_repeats"], POLICY["min_reads_beyond_somatic"], POLICY["min_flank_bp"]) == (30, 2, 1000)
+    assert not {"fallback", "duplication_audit", "recipe", "cap_min_repeats", "min_distinguishing_molecules"} & POLICY.keys()
+    assert "classes" not in POLICY["gap_edits"]
 
 
 FAKE_GFAPDEFINISHER = r'''#!/usr/bin/env python3
@@ -251,69 +219,45 @@ def write_archive(archive, consensus):
 
 @pytest.mark.skipif(not all(shutil.which(tool) for tool in ("minimap2", "seqkit")),
                     reason="requires minimap2 and seqkit")
-def test_single_pass_delivery_replays_from_its_generated_documents(tmp_path):
-    rng = random.Random(11)
-    seq = lambda n: "".join(rng.choices("ACGT", k=n))
-    cap5, core, cap3 = "GCCTAA" * 150 + seq(600), seq(4000), seq(600) + "TTAGGC" * 150
-    (tmp_path / "graph.gfa").write_text(f"S\tu5\t{cap5}\nS\tu_mid\t{core}\nS\tu3\t{cap3}\n")
-    (tmp_path / "curated.fa").write_text(f">I\n{core}\n>II\n{seq(3000)}\n")
-    write_archive(tmp_path / "archive", seq(300))
+def test_auto_approve_delivers_ledger_caps_only_and_proposes_the_rest(tmp_path):
+    (tmp_path / "graph.gfa").write_text(f"S\tu5\t{dna(100)}\nS\tu_mid\t{CORE}\nS\tu3\t{dna(100)}\n")
+    other = dna(3000)
+    (tmp_path / "curated.fa").write_text(f">I\n{CORE}\n>II\n{other}\n")
+    (tmp_path / "hifi.fq").write_text(f"@r3\n{READ3}\n+\n{'I' * len(READ3)}\n")
+    ledger = tmp_path / "S.end_ledger.tsv"
+    columns = ["sample", "chrom", "end", "call", "patch_source", "tract_repeats", "crossing_reads", "tract_ended_reads",
+               "somatic_cluster"]
+    rows = [row("3p", R3), {**row("5p", R3, call="PROVISIONAL", crossing="1")},
+            {**row("3p", R3, crossing="1"), "chrom": "II"}]
+    with ledger.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, columns, delimiter="\t", extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    write_archive(tmp_path / "archive", dna(300))
     fake = tmp_path / "gfapdefinisher"
     fake.write_text(FAKE_GFAPDEFINISHER)
     fake.chmod(0o755)
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     env = {**os.environ, "PYTHONPATH": f"{scripts}:{scripts.parent}/modules/local/curationevaluator/resources/usr/lib"}
+    policy = scripts.parent / "assets/auto_approve_policy.json"
 
     def handoff(out, *extra):
         subprocess.run([sys.executable, scripts / "gfapdefinisher_handoff.py", "--curated", tmp_path / "curated.fa",
                         "--gfa", tmp_path / "graph.gfa", "--end-archive", tmp_path / "archive", "--chromosomes", "I,II",
-                        "--gfapdefinisher", fake, "--threads", "1", "--outdir", out,
-                        "--audit-policy", scripts.parent / "assets/auto_approve_policy.json", *extra],
-                       check=True, env=env, capture_output=True)
+                        "--gfapdefinisher", fake, "--threads", "1", "--outdir", out, "--auto-approve",
+                        "--auto-approve-policy", policy, *extra], check=True, env=env, capture_output=True)
         return json.loads((out / "inputs.json").read_text())
 
-    auto = handoff(tmp_path / "auto", "--auto-approve", "--auto-approve-policy",
-                   scripts.parent / "assets/auto_approve_policy.json")
-    evidence = tmp_path / "auto/evidence"
-    assert auto["mode"] == "auto_approved" and auto["auto"]["recipe"] == "generated"
-    assert auto["auto"]["closures_accepted"] == 2
-    decisions = {(row["item"], row["id"]): row for row in
-                 csv.DictReader((evidence / "auto_approval_decisions.tsv").open(), delimiter="\t")}
-    assert decisions["recipe_chromosome", "I"]["decision"] == "included"
-    assert decisions["recipe_chromosome", "II"]["reason"] == "no_finish_scaffold_covers_chromosome"
-    assert decisions["graph_end", "s1:3p"]["decision"] == "approved"
+    result = handoff(tmp_path / "auto", "--end-ledger", ledger, "--hifi-reads", tmp_path / "hifi.fq")
+    assert result["auto"]["end_edits_applied"] == 1 and result["auto"]["end_edits_proposed"] == 2
     delivered = dict(read_fasta(tmp_path / "auto/assembly/assembly.fasta"))
-    assert delivered["I"] == cap5 + core + cap3
-    assert delivered["II"] == dict(read_fasta(tmp_path / "curated.fa"))["II"]
-    assessment = json.loads((evidence / "final_assembly_assessment.json").read_text())
-    assert assessment["end_caps_complete"] is False
-    assert assessment["introduced_duplications"] == {"count": 0, "bp": 0, "per_edit": {}}
-    assert json.loads((evidence / "duplication_audit.json").read_text())["summary"]["count"] == 0
+    assert delivered == {"I": CORE + EXT3 + TRACT3, "II": other}
+    plan = json.loads((tmp_path / "auto/assembly/assembly_plan.json").read_text())
+    assert plan["objects"]["I"]["parts"][-1]["source"] == "hifi"
+    proposals = json.loads((tmp_path / "auto/evidence/recipe_proposals.json").read_text())
+    assert [(p["chrom"], p["end"], p["call"]) for p in proposals["end_edits"]] == [("I", "5p", "PROVISIONAL"), ("II", "3p", "CAP")]
+    assert proposals["gap_edits"] == []
 
-    replay = handoff(tmp_path / "replay", "--recipe", evidence / "auto_recipe.json",
-                     "--graph-approvals", evidence / "graph_closure_approvals.json")
-    assert replay["mode"] == "approved_ends"
-    assert (tmp_path / "replay/assembly/assembly.fasta").read_bytes() == \
-        (tmp_path / "auto/assembly/assembly.fasta").read_bytes()
-
-    # Read fallbacks fill only the end the graph left open; the graph-closed I 5' end keeps the graph cap.
-    walker = tmp_path / "walker"
-    walker.mkdir()
-    extension = "GCCTAA" * 150 + seq(300)
-    for name in ("I_5p", "II_5p"):
-        (walker / f"{name}.fa").write_text(f">{name}\n{extension}\n")
-    blueprint, manifest = tmp_path / "s_curation_manifest.json", tmp_path / "s_walker_manifest.tsv"
-    blueprint.write_text('{"action_cards": []}')
-    manifest.write_text("chrom\tterminus\tstatus\tadded_bp\textension_fasta\n"
-                        "I\t5p\tEXTENDED\t1200\tout/I_5p.fa\nII\t5p\tEXTENDED\t1200\tout/II_5p.fa\n")
-    reads = handoff(tmp_path / "reads", "--auto-approve", "--auto-approve-policy",
-                    scripts.parent / "assets/auto_approve_policy.json",
-                    "--bam-evidence", blueprint, manifest, "--walker-extensions", walker)
-    assert reads["auto"]["read_fallbacks_applied"] == 1
-    filled = dict(read_fasta(tmp_path / "reads/assembly/assembly.fasta"))
-    assert filled["I"] == cap5 + core + cap3
-    assert filled["II"] == extension + delivered["II"]
-    decisions = {p["id"]: (p["decision"], p["reason"]) for p in
-                 json.loads((tmp_path / "reads/evidence/curation_edit_plan.json").read_text())["proposals"]}
-    assert decisions["bam:walker_manifest.tsv:1"] == ("superseded", "superseded_by_graph_closure")
-    assert decisions["bam:walker_manifest.tsv:2"] == ("accepted", "graph_open_read_fill")
+    bare = handoff(tmp_path / "bare")
+    assert bare["auto"]["end_edits_applied"] == 0
+    assert (tmp_path / "bare/assembly/assembly.fasta").read_text() == (tmp_path / "curated.fa").read_text()

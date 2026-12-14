@@ -10,17 +10,13 @@ process GFAPDEFINISHER {
     tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),
         path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(raw_ont_paf, stageAs: 'raw_ont_alignment.paf'),
         path(ont_reads), path(hifi_reads), path(recipe),
-        path(hifi_patch_approvals), path(graph_approvals), path(bam_evidence), path(gap_patches, stageAs: 'hifi_gap_payloads'),
-        path(walker_extensions, stageAs: 'walker_extensions'), path(rdna_cassettes, stageAs: 'rdna_cassettes')
+        path(graph_approvals), path(end_ledger), path(bam_evidence)
     path handoff_script
     path package_script
     path edit_plan_script
-    path hifi_patch_script
-    path gap_edit_script
+    path gap_edit_proposal_script
     path assessment_lib
     path auto_approve_script
-    path read_fallback_script
-    path duplication_audit_script
     path auto_approve_policy
     val executable
     val auto_approve
@@ -37,8 +33,7 @@ process GFAPDEFINISHER {
     script:
     def inputs = [raw_gfa: raw_gfa, tiara: tiara, barrnap: barrnap, ont_paf: ont_paf, raw_ont_paf: raw_ont_paf,
                   ont_reads: ont_reads, hifi_reads: hifi_reads, recipe: recipe,
-                  hifi_patch_approvals: hifi_patch_approvals, graph_approvals: graph_approvals, gap_patches: gap_patches,
-                  walker_extensions: walker_extensions, rdna_cassettes: rdna_cassettes]
+                  graph_approvals: graph_approvals, end_ledger: end_ledger]
         .findAll { _key, value -> value }
         .collect { key, value -> "--${key.replace('_', '-')} \"${value}\"" }
         .join(' ')
@@ -53,7 +48,6 @@ process GFAPDEFINISHER {
         --telomere "${meta.telomere_repeat}" \\
         --gfapdefinisher "${executable}" \\
         --threads ${task.cpus} \\
-        --audit-policy "${auto_approve_policy}" \\
         --outdir graph_evidence \\
         ${inputs} ${bam_args} ${auto_args}
     if [[ -d graph_evidence/assembly ]]; then
@@ -73,7 +67,7 @@ process GFAPDEFINISHER {
 
     stub:
     def fasta_suffix = recipe || !assembly.name.endsWith('.gz') ? '' : '.gz'
-    def delivers = recipe || hifi_patch_approvals || graph_approvals || auto_approve
+    def delivers = recipe || graph_approvals || auto_approve
     """
     mkdir graph_evidence
     touch graph_evidence/inputs.json

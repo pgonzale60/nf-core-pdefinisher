@@ -1,294 +1,195 @@
-"""Generate the recipe and approval documents a curator would write, for single-pass delivery.
+"""Ladder-only automatic end edits from the per-end ledger.
 
-Auto mode only drafts inputs. The handoff then judges them with the same vetoes as reviewed
-approvals (closure_veto, closure_splice, lift_patch), so a generated approval can be withheld.
+The only sequence auto mode may add to a chromosome is a slice of one named read or unitig that the ledger
+(`<sample>.end_ledger.tsv`) cites as `patch_source` for a CAP row. Everything else, every end the ladder does not
+call CAP and every gap edit, is written to recipe_proposals.json for owner review and applied only through a
+reviewed recipe. Without a ledger nothing is applied.
+
+patch_source is `<read|unitig|frozen>:<record_id>:<start>-<end>:<+|->`: the zero-based half-open slice of the record,
+reverse-complemented when the strand is `-` to give the chromosome orientation.
 """
 
-import gzip
+import csv
 import json
 import re
-from collections import defaultdict
 
-from approved_hifi_patches import candidate_patches, reverse_complement
-from curation_edit_plan import closure_splice, scaffold_continuous, sha256_text, spanning_ids, terminal_port
-from package_reviewed_assembly import read_fasta, sha256, terminal_repeats
+from package_reviewed_assembly import append_layout_slice, reverse_complement, sha256, terminal_repeats
 
-GAP = re.compile(r"N+")
-TIP_BP = 1000
 GENERATED_BY = "auto_approve"
+# Each source type may live in one of several inputs; a record ID must be found in exactly one of them.
+SOURCE_LABELS = {"read": ("hifi", "ont"), "unitig": ("primary", "raw")}
+REQUIRED_POLICY = ("min_tract_repeats", "min_flank_bp", "min_reads_beyond_somatic", "gap_edits")
 
 
 def load_policy(path):
     policy = json.loads(path.read_text())
-    required = ("min_mapq", "min_scaffold_coverage", "allowed_statuses", "exclude_categories",
-                "min_distinguishing_molecules", "anchor_bp", "anchor_step_bp", "max_anchor_attempts",
-                "cap_min_repeats", "recipe", "fallback", "gap_edits")
-    if missing := [key for key in required if key not in policy]:
+    if missing := [key for key in REQUIRED_POLICY if key not in policy]:
         raise ValueError(f"Auto-approve policy lacks {', '.join(missing)}")
     return policy
 
 
-def merged_bp(intervals):
-    total, end = 0, -1
-    for start, stop in sorted(intervals):
-        if stop > end:
-            total += stop - max(start, end)
-            end = stop
-    return total
+def read_ledger(path):
+    with path.open(newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    for row in rows:
+        if not row.get("chrom") or row.get("end") not in ("5p", "3p"):
+            raise ValueError(f"End ledger row without a chromosome end: {row}")
+    return rows
 
 
-def scaffold_assignments(paf_rows, lengths, chromosomes, policy):
-    """Assign each curated chromosome the one finish scaffold that covers most of it."""
-    spans = defaultdict(list)
-    strand_bp = defaultdict(lambda: defaultdict(int))
-    for scaffold, _, _, _, strand, record, _, start, end, _, _, mapq in paf_rows:
-        if record in chromosomes and mapq >= policy["min_mapq"]:
-            spans[scaffold, record].append((start, end))
-            strand_bp[scaffold, record][strand] += end - start
-    covering = defaultdict(list)
-    for (scaffold, record), intervals in spans.items():
-        if merged_bp(intervals) >= policy["min_scaffold_coverage"] * lengths[record]:
-            covering[record].append(scaffold)
-    claims = defaultdict(list)
-    for record, scaffolds in covering.items():
-        for scaffold in scaffolds:
-            claims[scaffold].append(record)
-    assigned, reasons = {}, {}
-    for record in sorted(chromosomes):
-        scaffolds = covering.get(record, [])
-        if not scaffolds:
-            reasons[record] = "no_finish_scaffold_covers_chromosome"
-        elif len(scaffolds) > 1:
-            reasons[record] = "rival_finish_scaffolds_cover_chromosome"
-        elif len(claims[scaffolds[0]]) > 1:
-            reasons[record] = "finish_scaffold_covers_several_chromosomes"
-        else:
-            scaffold = scaffolds[0]
-            votes = strand_bp[scaffold, record]
-            assigned[record] = (scaffold, max(votes, key=lambda strand: (votes[strand], strand == "+")))
-    return assigned, reasons
+def parse_patch_source(text):
+    """(type, record, start, end, strand) of a patch_source, or None when the ledger names no slice."""
+    match = re.fullmatch(r"(read|unitig|frozen):(.+):(\d+)-(\d+):([+-])", (text or "").strip())
+    if not match:
+        return None
+    kind, record, start, end, strand = match.groups()
+    return kind, record, int(start), int(end), strand
 
 
-def agp_terminal_components(agp):
-    """First and last sequence component of each finish scaffold, in scaffold orientation."""
-    ends = {}
-    with agp.open() as handle:
-        for line in handle:
-            if line.startswith("#") or not line.strip():
-                continue
-            columns = line.split("#", 1)[0].rstrip().split("\t")
-            if columns[4] in ("N", "U"):
-                continue
-            component = {"record": columns[5], "start": int(columns[6]) - 1, "end": int(columns[7]),
-                         "strand": columns[8]}
-            first, _ = ends.get(columns[0], (component, None))
-            ends[columns[0]] = (first, component)
-    return ends
+def wanted_records(rows):
+    """Source labels and record IDs the ledger's read and unitig slices need."""
+    wanted = {}
+    for row in rows:
+        source = parse_patch_source(row.get("patch_source"))
+        if source and source[0] in SOURCE_LABELS:
+            for label in SOURCE_LABELS[source[0]]:
+                wanted.setdefault(label, set()).add(source[1])
+    return wanted
 
 
-def graph_segments(gfa, names):
-    opener = gzip.open if gfa.suffix == ".gz" else open
-    found = {}
-    with opener(gfa, "rt") as handle:
-        for line in handle:
-            if line.startswith("S\t"):
-                _, name, sequence, *_ = line.rstrip("\n").split("\t")
-                if name in names:
-                    found[name] = sequence.upper()
-    return found
+def count(value):
+    return int(value) if re.fullmatch(r"\d+", (value or "").strip()) else None
 
 
-def flip(strand):
-    return "-" if strand == "+" else "+"
-
-
-def oriented(sequence, strand):
-    return sequence if strand == "+" else reverse_complement(sequence)
-
-
-def telomeric(sequence, motif, side, policy):
-    """A canonical telomere tract of at least cap_min_repeats copies at the very tip, as the delivery reports it."""
-    tip, end_motif = (sequence[:TIP_BP], reverse_complement(motif)) if side == "5p" else (sequence[-TIP_BP:], motif)
-    return terminal_repeats(tip, end_motif, side) >= policy["cap_min_repeats"] * len(motif)
-
-
-def build_recipe(scaffolds_fasta, scaffolds_agp, paf_rows, reference, primary_gfa, chromosomes, motif, policy):
-    """Draft one finish-scaffold recipe chromosome per curated chromosome whose scaffold has a graph cap.
-
-    `reasons` explains every chromosome: why it is excluded, or which ends it caps and why any end stays open.
-    """
-    reference_lengths = {name: len(seq) for name, seq in read_fasta(reference)}
-    assigned, reasons = scaffold_assignments(paf_rows, reference_lengths, chromosomes & reference_lengths.keys(),
-                                             policy)
-    wanted = {scaffold for scaffold, _ in assigned.values()}
-    sequences = {name: seq.upper() for name, seq in read_fasta(scaffolds_fasta) if name in wanted}
-    terminals = agp_terminal_components(scaffolds_agp)
-    caps_needed = {part["record"] for scaffold in wanted for part in terminals.get(scaffold, ())}
-    segments = graph_segments(primary_gfa, caps_needed)
-    cap_bp = policy["recipe"]["cap_match_bp"]
-    entries = []
-    for record, (scaffold, strand) in sorted(assigned.items()):
-        sequence = oriented(sequences[scaffold], strand)
-        first, last = terminals.get(scaffold, (None, None))
-        if first is None:
-            reasons[record] = "finish_scaffold_absent_from_agp"
-            continue
-        # Scaffold orientation onto the curated chromosome decides which terminal component caps which end.
-        outer = {"5p": first, "3p": last} if strand == "+" else {"5p": last, "3p": first}
-        caps, open_ends = {}, []
-        for side, component in outer.items():
-            cap_strand = component["strand"] if strand == "+" else flip(component["strand"])
-            segment = segments.get(component["record"])
-            cap = {"source": "primary", "record": component["record"], "strand": cap_strand}
-            if segment is None:
-                reason = "terminal_component_not_a_primary_unitig"
-            else:
-                cap_seq = oriented(segment, cap_strand)
-                matches = (sequence[:cap_bp] == cap_seq[:cap_bp] if side == "5p"
-                           else sequence[-cap_bp:] == cap_seq[-cap_bp:])
-                reason = None if len(cap_seq) >= cap_bp and matches else "terminal_unitig_trimmed_in_scaffold"
-            if reason is None and not telomeric(sequence, motif, side, policy):
-                reason = "scaffold_end_lacks_telomere_tract"
-            if reason:
-                open_ends.append(f"{side}:{reason}")
-            else:
-                caps[side] = cap
-        if not caps:
-            reasons[record] = ";".join(open_ends)
-            continue
-        # An open end keeps the curated sequence; only a capped end can carry an approved closure.
-        reasons[record] = ";".join([f"caps:{','.join(caps)}", *(f"open_{end}" for end in open_ends)])
-        entries.append({
-            "name": record, "parts": [{"source": "finish", "record": scaffold, "strand": strand}],
-            **{f"cap_{side}": cap for side, cap in caps.items()}, "gap_count": len(GAP.findall(sequence)),
-        })
-    recipe = {"version": 1, **policy["recipe"], "generated_by": GENERATED_BY,
-              "reference_sha256": sha256(reference), "chromosomes": entries}
-    return recipe, reasons
-
-
-def curate_failure_record(recipe, message):
-    """Map a curate error message back to the recipe chromosome it names."""
-    for entry in recipe["chromosomes"]:
-        names = {entry["name"], *(entry[key]["record"] for key in ("cap_5p", "cap_3p") if key in entry),
-                 *(part["record"] for part in entry["parts"] if "record" in part)}
-        if any(re.search(rf"(?<![\w.]){re.escape(name)}(?![\w.])", message) for name in names):
-            return entry["name"]
+def ladder_gate(row, policy):
+    """Reason the ledger row fails the ladder rule for an automatic edit, else None."""
+    if row.get("call") != "CAP":
+        return f"call_{(row.get('call') or 'missing').lower()}_is_not_cap"
+    source = parse_patch_source(row.get("patch_source"))
+    if source is None:
+        return "no_patch_source_slice"
+    if source[0] not in SOURCE_LABELS:
+        return f"patch_source_{source[0]}_is_not_a_read_or_unitig"
+    if source[2] >= source[3]:
+        return "empty_patch_source_slice"
+    tract = count(row.get("tract_repeats"))
+    if tract is None or tract < policy["min_tract_repeats"]:
+        return "tract_repeats_below_ladder_minimum"
+    crossing = count(row.get("crossing_reads"))
+    if crossing is None or crossing < policy["min_reads_beyond_somatic"]:
+        return "fewer_than_ladder_minimum_molecules_beyond_somatic_cluster"
     return None
 
 
-def anchored_closure(entry, spans, reference_records, reviewed_records, policy):
-    """Slide an anchor inward from the outer edge of the curated alignment until it validates."""
-    record, side = entry["record"], entry["side"]
-    bp, step = policy["anchor_bp"], policy["anchor_step_bp"]
-    reference = reference_records[record].upper()
-    last_reason = "no_curated_alignment_span_for_anchor"
-    for span in spans:
-        starts = (range(span["start"], span["end"] - bp + 1, step) if side == "5p"
-                  else range(span["end"] - bp, span["start"] - 1, -step))
-        for attempt, start in enumerate(starts):
-            if attempt >= policy["max_anchor_attempts"]:
-                break
-            forward = reference[start:start + bp]
-            if "N" in forward:
-                last_reason = "inward_anchor_contains_gap"
-                continue
-            outer = forward if side == "5p" else reverse_complement(forward)
-            candidate = {**entry, "inward_anchor": {"start": start, "bp": bp, "sha256": sha256_text(outer)}}
-            splice, reason = closure_splice(candidate, reference_records, reviewed_records)
-            if splice:
-                return candidate, None
-            last_reason = reason
-            if reason == "closure_absent_from_accepted_assembly":
-                return None, reason
-    return None, last_reason
+def oriented_slice(sequence, start, end, strand):
+    """The cited slice in chromosome orientation and its coordinates in the oriented record."""
+    if not 0 <= start < end <= len(sequence):
+        return None, None
+    if strand == "+":
+        return sequence[start:end], (start, end)
+    return reverse_complement(sequence[start:end]), (len(sequence) - end, len(sequence) - start)
 
 
-def closure_approvals(proposals, typed_ends, layout, reference_records, reviewed_records, chromosomes, policy):
-    """Draft per-end closure approvals; every abstention keeps its reason."""
-    min_mapq = policy["min_mapq"]
-    graph_ends = [p for p in proposals if p["source"] == "graph" and p["kind"] == "graph_end_candidate"]
-    claims = defaultdict(set)
-    placements = {}
-    for proposal in graph_ends:
-        end_id = proposal["id"].removeprefix("graph:")
-        hits = {(a["record"], a["side"], a["strand"]) for a in proposal["evidence"]["reference_alignments"]
-                if a["mapq"] >= min_mapq and a["record"] in chromosomes}
-        placements[end_id] = hits
-        # A graph end placed on several curated ends (a shared subtelomere) abstains itself and claims none of them.
-        if len(hits) == 1:
-            record, side, _ = next(iter(hits))
-            claims[record, side].add(end_id)
-    typed_candidates = {c["candidate_id"]: c for end in typed_ends.values() for c in end["candidates"]}
-    closures, decisions = [], []
-    for proposal in sorted(graph_ends, key=lambda p: p["id"]):
-        end_id = proposal["id"].removeprefix("graph:")
-        evidence = proposal["evidence"]
-        hits = placements[end_id]
-        entry, reason = None, None
-        if len({(record, side) for record, side, _ in hits}) != 1 or len(hits) != 1:
-            reason = "no_unique_nuclear_placement" if not hits else "several_curated_placements"
-        elif len(claims[next(iter(hits))[:2]]) > 1:
-            reason = "curated_end_claimed_by_several_graph_ends"
-        elif evidence["graph_category"] in policy["exclude_categories"]:
-            reason = f"excluded_category_{evidence['graph_category']}"
-        elif end_id not in typed_ends:
-            record, side, strand = next(iter(hits))
-            if not scaffold_continuous(evidence, evidence["horizon_port"], layout, record, side):
-                reason = "typed_graph_evidence_required"
+def anchor_offset(chromosome, piece, side, flank_bp):
+    """Where the chromosome's own terminal `flank_bp` occurs, exactly once and gap-free, in the oriented slice."""
+    tip = chromosome[:flank_bp] if side == "5p" else chromosome[-flank_bp:]
+    if len(tip) < flank_bp or "N" in tip:
+        return None, "chromosome_tip_too_short_or_gapped_for_flank_anchor"
+    position = piece.find(tip)
+    if position < 0:
+        return None, "flank_anchor_not_found_in_patch_source"
+    if piece.find(tip, position + 1) >= 0:
+        return None, "flank_anchor_not_unique_in_patch_source"
+    return position, None
+
+
+def extend_end(chromosome, side, piece, motif, policy):
+    """Slice-supplied bases to add at the end of the chromosome, as (bases, offset into piece) or a rejection reason.
+
+    The slice must carry the chromosome's own tip exactly once (so only bases beyond the tip are new) and end in a
+    telomere tract of at least min_tract_repeats copies at the distal tip.
+    """
+    position, reason = anchor_offset(chromosome.upper(), piece.upper(), side, policy["min_flank_bp"])
+    if reason:
+        return None, reason
+    flank = policy["min_flank_bp"]
+    added = piece[:position] if side == "5p" else piece[position + flank:]
+    if not added:
+        return None, "patch_source_adds_no_sequence_beyond_the_chromosome_end"
+    end_motif = reverse_complement(motif) if side == "5p" else motif
+    if terminal_repeats(added.upper(), end_motif, side) < policy["min_tract_repeats"] * len(motif):
+        return None, "added_sequence_does_not_end_in_a_full_telomere_tract"
+    return (added, position if side == "5p" else position + flank), None
+
+
+def apply_end_edit(records, layout, row, source_record, label, motif, policy):
+    """Add the cited slice's bases beyond the chromosome tip; return the end edit or a rejection reason."""
+    _, record, start, end, strand = parse_patch_source(row["patch_source"])
+    piece, bounds = oriented_slice(source_record, start, end, strand)
+    if piece is None:
+        return None, "patch_source_slice_outside_record"
+    chrom, side = row["chrom"], row["end"]
+    result, reason = extend_end(records[chrom], side, piece, motif, policy)
+    if reason:
+        return None, reason
+    added, cut = result
+    # Coordinates of the added bases in the oriented source record.
+    source_start, source_end = (bounds[0], bounds[0] + cut) if side == "5p" else (bounds[0] + cut, bounds[1])
+    obj = layout["objects"][chrom]
+    inserted = {"source": label, "record": record, "strand": strand, "source_start": source_start,
+                "source_end": source_end}
+    total = len(records[chrom])
+    parts = []
+    if side == "5p":
+        parts.append({"start": 0, "end": len(added), **inserted})
+        append_layout_slice(parts, obj, 0, total, len(added))
+    else:
+        offset = append_layout_slice(parts, obj, 0, total, 0)
+        parts.append({"start": offset, "end": offset + len(added), **inserted})
+        offset += len(added)
+    records[chrom] = added + records[chrom] if side == "5p" else records[chrom] + added
+    obj["parts"] = parts
+    obj.setdefault("caps", {})[side] = {"source": label, "record": record}
+    return {"chrom": chrom, "end": side, "patch_source": row["patch_source"], "source": label,
+            "added_bp": len(added), "tract_repeats": count(row["tract_repeats"]),
+            "crossing_reads": count(row["crossing_reads"])}, None
+
+
+def apply_end_edits(rows, records, layout, fetch, motif, policy):
+    """Apply every ledger row that meets the ladder rule; return (applied edits, proposals, decisions).
+
+    `records` and `layout` are edited in place. `fetch(label, record_id)` returns the named source record or None.
+    """
+    applied, proposals, decisions = [], [], []
+    for row in rows:
+        identifier = f"{row['chrom']}:{row['end']}"
+        reason = ladder_gate(row, policy)
+        edit, proposed = None, False
+        if reason is None and row["chrom"] not in records:
+            reason = "chromosome_not_in_assembly"
+        if reason is None:
+            kind, record = parse_patch_source(row["patch_source"])[:2]
+            found = [(label, sequence) for label in SOURCE_LABELS[kind]
+                     if (sequence := fetch(label, record)) is not None]
+            if len(found) != 1:
+                reason = "patch_source_record_not_found" if not found else "patch_source_record_in_several_inputs"
             else:
-                entry, reason = anchored_closure(
-                    {"end_id": end_id, "record": record, "side": side, "strand": strand, "port": evidence["horizon_port"]},
-                    matching_spans(evidence, record, side, strand, min_mapq), reference_records, reviewed_records, policy)
-        else:
-            record, side, strand = next(iter(hits))
-            eligible = [c for c in typed_ends[end_id]["candidates"] if c["status"] in policy["allowed_statuses"]]
-            if len(eligible) != 1:
-                reason = "no_single_unique_or_preferred_candidate" if not eligible else "several_eligible_candidates"
-            else:
-                chosen = eligible[0]
-                competitors = set().union(*(spanning_ids(typed_candidates[cid])
-                                            for cid in chosen["competing_candidate_ids"]))
-                molecules = spanning_ids(chosen)
-                if any(tag.startswith("partial") for tag in chosen["legacy_evidence"]):
-                    reason = "partial_walk_cannot_approve_join"
-                elif len(molecules - competitors) < policy["min_distinguishing_molecules"]:
-                    reason = "too_few_distinguishing_spanning_molecules"
-                elif terminal_port(layout, record, side) != chosen["distal_port"]:
-                    reason = "port_not_at_reviewed_chromosome_end"
-                else:
-                    draft = {"end_id": end_id, "record": record, "side": side, "strand": strand,
-                             "port": chosen["distal_port"], "molecule_ids": sorted(molecules)}
-                    entry, reason = anchored_closure(draft, matching_spans(evidence, record, side, strand, min_mapq),
-                                                     reference_records, reviewed_records, policy)
-        if entry:
-            closures.append(entry)
-        decisions.append({"item": "graph_end", "id": end_id, "decision": "approved" if entry else "abstained",
-                          "reason": reason or "policy_criteria_met"})
-    return closures, decisions
+                label, sequence = found[0]
+                edit, reason = apply_end_edit(records, layout, row, sequence.upper(), label, motif, policy)
+        if edit:
+            applied.append(edit)
+        elif row.get("call") in ("CAP", "PROVISIONAL") or parse_patch_source(row.get("patch_source")):
+            proposed = True
+            proposals.append({"sample": row.get("sample", ""), "chrom": row["chrom"], "end": row["end"],
+                              "call": row.get("call"), "patch_source": row.get("patch_source", "."),
+                              "tract_repeats": row.get("tract_repeats", ""), "crossing_reads": row.get("crossing_reads", ""),
+                              "tract_ended_reads": row.get("tract_ended_reads", ""),
+                              "somatic_cluster": row.get("somatic_cluster", ""), "reason": reason})
+        decisions.append({"item": "end_edit", "id": identifier, "decision": "applied" if edit else "proposed" if proposed else "none",
+                          "reason": "ladder_cap_with_verbatim_source_slice" if edit else reason})
+    return applied, proposals, decisions
 
 
-def matching_spans(evidence, record, side, strand, min_mapq):
-    """Curated alignment spans of this end, outermost first."""
-    return sorted((s for s in evidence["reference_alignment_spans"]
-                   if (s["record"], s["side"], s["strand"]) == (record, side, strand) and s["mapq"] >= min_mapq),
-                  key=lambda s: s["start"] if side == "5p" else -s["end"])
-
-
-def closure_document(closures, reference, graph, recipe):
-    return {"version": 1, "generated_by": GENERATED_BY, "reference_sha256": sha256(reference),
-            "graph_sha256": sha256(graph), "recipe_sha256": sha256(recipe), "closures": closures}
-
-
-def patch_approvals(reference, manifests, payloads):
-    """Approve every resolver patch with a valid payload; lift_patch still decides placement."""
-    patches, decisions = [], []
-    for name, patch in sorted(candidate_patches(manifests, payloads).items()):
-        approved = patch["patch_sha256"] is not None
-        if approved:
-            patches.append({"gap_id": name, "patch_sha256": patch["patch_sha256"]})
-        decisions.append({"item": "hifi_patch", "id": name, "decision": "approved" if approved else "abstained",
-                          "reason": "valid_resolver_payload" if approved else "invalid_patch_fasta"})
-    document = {"version": 1, "generated_by": GENERATED_BY, "reference_sha256": sha256(reference),
-                "patches": patches}
-    return document, decisions
+def proposals_document(ledger, end_proposals, gap_proposals):
+    return {"version": 1, "generated_by": GENERATED_BY, "ledger_sha256": sha256(ledger) if ledger else None,
+            "end_edits": end_proposals, "gap_edits": gap_proposals}
