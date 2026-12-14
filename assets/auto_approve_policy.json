@@ -4,15 +4,5 @@
     "min_flank_bp": 1000,
     "min_mapq": 20,
     "somatic_cluster_min_reads": 15,
-    "min_reads_beyond_somatic": 2,
-    "gap_edits": {
-        "_comment": "Checks that decide whether an internal gap edit card is proposed or unsupported; gap edits are never applied automatically. flank_bp of reference sequence on each side (at least min_flank_bp, stopping at the next gap) must occur with the edited span exactly once in the reference. An excise-overlap artifact is proposed only when at least overlap_min_kmer_fraction of the overlap_kmer-mers it cuts on one side survive within overlap_slack_bp beyond the other side of the cut.",
-        "flank_bp": 500,
-        "min_flank_bp": 100,
-        "overlap_kmer": 31,
-        "overlap_min_kmer_fraction": 0.9,
-        "overlap_slack_bp": 20000,
-        "invert_max_bp": 1000000,
-        "invert_min_read_fraction": 0.5
-    }
+    "min_reads_beyond_somatic": 2
 }

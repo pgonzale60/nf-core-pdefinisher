@@ -53,6 +53,7 @@ workflow NFCORE_PDEFINISHER {
     components_fasta           = PDEFINISHER.out.components_fasta
     mitochondrial_fasta        = PDEFINISHER.out.mitochondrial_fasta
     graph_evidence             = PDEFINISHER.out.graph_evidence
+    end_ledger                 = PDEFINISHER.out.end_ledger
     bam_evidence               = PDEFINISHER.out.bam_evidence
     summary_md                 = PDEFINISHER.out.summary_md
     summary_tsv                = PDEFINISHER.out.summary_tsv
@@ -112,6 +113,7 @@ workflow {
     components_fasta           = NFCORE_PDEFINISHER.out.components_fasta
     mitochondrial_fasta        = NFCORE_PDEFINISHER.out.mitochondrial_fasta
     graph_evidence             = NFCORE_PDEFINISHER.out.graph_evidence
+    end_ledger                 = NFCORE_PDEFINISHER.out.end_ledger
     bam_evidence               = NFCORE_PDEFINISHER.out.bam_evidence
     summary_md                 = NFCORE_PDEFINISHER.out.summary_md
     summary_tsv                = NFCORE_PDEFINISHER.out.summary_tsv
@@ -146,6 +148,10 @@ output {
     }
     graph_evidence {
         path { meta, _directory -> PdePublish.pathFor(params, meta, "curated_assembly/${meta.id}") }
+        mode params.publish_dir_mode
+    }
+    end_ledger {
+        path { meta, _file -> PdePublish.pathFor(params, meta, "end_ledger") }
         mode params.publish_dir_mode
     }
     bam_evidence {

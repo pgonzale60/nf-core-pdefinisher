@@ -10,11 +10,10 @@ process GFAPDEFINISHER {
     tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),
         path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(raw_ont_paf, stageAs: 'raw_ont_alignment.paf'),
         path(ont_reads), path(hifi_reads), path(recipe),
-        path(graph_approvals), path(end_ledger), path(bam_evidence)
+        path(graph_approvals), path(end_ledger)
     path handoff_script
     path package_script
     path edit_plan_script
-    path gap_edit_proposal_script
     path assessment_lib
     path auto_approve_script
     path auto_approve_policy
@@ -37,7 +36,6 @@ process GFAPDEFINISHER {
         .findAll { _key, value -> value }
         .collect { key, value -> "--${key.replace('_', '-')} \"${value}\"" }
         .join(' ')
-    def bam_args = bam_evidence ? '--bam-evidence ' + bam_evidence.collect { "\"${it}\"" }.join(' ') : ''
     def auto_args = auto_approve ? "--auto-approve --auto-approve-policy \"${auto_approve_policy}\"" : ''
     """
     PYTHONPATH="\$PWD" python3 "${handoff_script}" \\
@@ -49,7 +47,7 @@ process GFAPDEFINISHER {
         --gfapdefinisher "${executable}" \\
         --threads ${task.cpus} \\
         --outdir graph_evidence \\
-        ${inputs} ${bam_args} ${auto_args}
+        ${inputs} ${auto_args}
     if [[ -d graph_evidence/assembly ]]; then
         if [[ -f graph_evidence/assembly/assembly.fasta ]]; then
             ln graph_evidence/assembly/assembly.fasta "${meta.id}.curated.fasta"

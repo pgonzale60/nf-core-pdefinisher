@@ -13,7 +13,8 @@ nextflow run /path/to/pdefinisher -profile test,docker --outdir smoke-results
 
 The fixture and its generation instructions are in
 [`tests/fixtures/smoke`](../tests/fixtures/smoke/README.md). The pipeline test
-checks the nuclear FASTA, validated AGP, component FASTA and cohort row.
+checks the BAM-route evidence under `bam_evidence/` and that no FASTA or AGP is
+delivered, because a BAM row is evidence-only.
 
 ## DF5120 full test
 
@@ -40,12 +41,11 @@ nextflow run /path/to/pdefinisher -profile test_full,singularity --outdir full-r
 python3 /path/to/pdefinisher/scripts/verify_release_example.py df5120-validation --results full-results
 ```
 
-DF5120 exercises reviewed graph replay and a separately approved HiFi gap
-patch. The result credits known chromosome II rDNA flanking linkage and reports
-the unresolved chromosome III distal assignment. The verifier compares the
-nuclear FASTA, AGP, components, mitochondrial FASTA and applied HiFi patch to
-the frozen example and checks the final assembly summary. The example reports remain available
-without rerunning the workflow.
+DF5120 exercises reviewed graph replay. The result credits known chromosome II
+rDNA flanking linkage and reports the unresolved chromosome III distal
+assignment. The verifier compares the nuclear FASTA, AGP, components and
+mitochondrial FASTA to the frozen example and checks the final assembly summary.
+The example reports remain available without rerunning the workflow.
 
 The [DF5120 comparison](df5120_end_benchmark.md) measures candidate placements
 against Hifiasm. The PS1017 BAM-only determinism comparison uses independent
