@@ -173,15 +173,10 @@ PDE Finisher options:
   --chromosomes          Comma-separated list of chromosome names (e.g. 'I,II,III,IV,V,X')
   --curation_policy      Path to curation policy JSON (default: 'assets/curation_policy.json')
   --auto_approve         Draft missing graph recipe/approvals and deliver graph rows in one pass (default: false)
-  --skip_validation      Skip BAM re-mapping and Sniffles SV validation (default: true)
-  --run_motif_discovery  Run MEME grid search and FIMO whole-genome scanning (default: false)
-  --fimo_pvalue_threshold P-value threshold for FIMO scanning (default: 1e-4)
 
 Tool-specific options:
   --delfies_args         Extra arguments for DELFIES breakpoint detection
   --mosdepth_args        Extra arguments for mosdepth coverage profiling
-  --hifiasm_args         Extra arguments for hifiasm assembly
-  --minimap2_align_args  Extra arguments for minimap2 alignment
 
 Generic options:
   --help                 Display this help message and exit
@@ -266,16 +261,11 @@ def paramsSummaryMap(_workflow, Map _options = [:]) {
         'telomere_repeat'            : params.telomere_repeat,
         'chromosomes'                : params.chromosomes,
         'curation_policy'            : params.curation_policy,
-        'auto_approve'               : params.auto_approve,
-        'skip_validation'            : params.skip_validation,
-        'run_motif_discovery'        : params.run_motif_discovery,
-        'fimo_pvalue_threshold'      : params.fimo_pvalue_threshold
+        'auto_approve'               : params.auto_approve
     ]
     summary['Tool Arguments'] = [
         'delfies_args'               : params.delfies_args,
-        'mosdepth_args'              : params.mosdepth_args,
-        'hifiasm_args'               : params.hifiasm_args,
-        'minimap2_align_args'        : params.minimap2_align_args
+        'mosdepth_args'              : params.mosdepth_args
     ]
     summary['Execution Environment'] = [
         'launchDir'                  : workflow.launchDir,
@@ -330,7 +320,7 @@ def validateInputParameters(boolean allow_graph) {
                     def cols = line.split(separator, -1).collect { x -> x.trim() }
                     def sample_id = sample_idx >= 0 && sample_idx < cols.size() ? cols[sample_idx] : "row_${row_num}"
                     def graph = graphInputs(header, cols)
-                    def bam_required = !allow_graph || !graph || params.run_motif_discovery
+                    def bam_required = !allow_graph || !graph
                     def bam_path = bam_idx >= 0 && bam_idx < cols.size() ? cols[bam_idx] : null
                     def label = "Samplesheet row ${row_num} (sample '${sample_id}')"
 

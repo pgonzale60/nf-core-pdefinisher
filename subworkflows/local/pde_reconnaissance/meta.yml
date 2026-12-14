@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/sanger-tol/nf-core-modules/main/subworkflows/yaml-schema.json
 name: "pde_reconnaissance"
-description: "Automated pre-curation reconnaissance for Programmed DNA Elimination (PDE) assemblies, identifying neo-telomeric diminution breakpoints, repeat distribution, and depth variation."
+description: "BAM-route evidence for Programmed DNA Elimination (PDE) assemblies: GRS segmentation (neo-telomeric breakpoints, depth, repeats) and chromosome-end evidence (soft clips, teloclip overhangs, telomeric junctions). Evidence only; no sequence is edited."
 keywords:
   - programmed dna elimination
   - pde
@@ -8,7 +8,6 @@ keywords:
   - diminution
   - breakpoint
   - coverage
-  - hifiasm
   - delfies
   - softclip
 components:
@@ -17,14 +16,13 @@ components:
   - barrnap
   - extracttelomericreads
   - softclipends
-  - hifiasm
-  - minimap2/align
-  - sniffles
-  - filterchromosomes
   - red
-  - extractrdnareads
   - identifyputativegrs
-  - extractgapevidence
+  - mosdepthquantize
+  - mosdepthclass
+  - gfastatsgaps
+  - segmentquantized
+  - teloclip/extract
   - telomericjunctionprofiler
 
 input:
@@ -48,42 +46,18 @@ input:
       description: Comma-separated list or Groovy list of chromosome identifiers (e.g. 'I,II,III,IV,V,X').
 
 output:
-  - chromosomes_fasta:
-      type: file
-      description: |
-        FASTA file containing only the filtered canonical chromosome sequences.
-        Structure: [ val(meta), path(fasta) ]
-      pattern: "*.chromosomes.fasta"
-  - non_chromosomal_fasta:
-      type: file
-      description: |
-        FASTA file containing non-chromosomal / unplaced sequences.
-        Structure: [ val(meta), path(fasta) ]
-      pattern: "*.non_chromosomal.fasta"
   - red_bed:
       type: file
       description: |
         BED file containing repeat intervals discovered by Red on non-chromosomal sequences.
         Structure: [ val(meta), path(bed) ]
       pattern: "*.bed"
-  - unplaced_paf:
-      type: file
-      description: |
-        PAF file of non-chromosomal sequences aligned against canonical chromosomes.
-        Structure: [ val(meta), path(paf) ]
-      pattern: "*.paf"
   - delfies_bed:
       type: file
       description: |
         BED file containing identified diminution breakpoint locations.
         Structure: [ val(meta), path(bed) ]
       pattern: "*.breakpoint_locations.bed"
-  - delfies_fasta:
-      type: file
-      description: |
-        FASTA file containing breakpoint flanking sequences.
-        Structure: [ val(meta), path(fasta) ]
-      pattern: "*.breakpoint_sequences.fasta"
   - mosdepth_summary:
       type: file
       description: |
@@ -120,68 +94,6 @@ output:
         TSV summary table per sequence end with softclip counts, max overhang, and capping status.
         Structure: [ val(meta), path(summary) ]
       pattern: "*.terminal_ends_summary.tsv"
-  - telo_unitigs:
-      type: file
-      description: |
-        FASTA file containing de novo assembled telomeric unitigs from reads.
-        Structure: [ val(meta), path(assembly_fasta) ]
-      pattern: "*.fa.gz"
-  - telo_paf:
-      type: file
-      description: |
-        PAF file containing alignment of telomeric unitigs to the baseline assembly.
-        Structure: [ val(meta), path(paf) ]
-      pattern: "*.paf"
-  - sniffles_vcf:
-      type: file
-      description: |
-        Compressed VCF file containing structural variants and non-germline / somatic mosaicism calls.
-        Structure: [ val(meta), path(vcf) ]
-      pattern: "*.vcf.gz"
-  - sniffles_tbi:
-      type: file
-      description: |
-        Index file for the Sniffles VCF.
-        Structure: [ val(meta), path(tbi) ]
-      pattern: "*.vcf.gz.tbi"
-  - rdna_reads:
-      type: file
-      description: |
-        FASTQ file containing reads covering 18S/28S rDNA arrays and flanking anchors.
-        Structure: [ val(meta), path(reads) ]
-      pattern: "*.rdna_reads.fastq.gz"
-  - rdna_regions_bed:
-      type: file
-      description: |
-        BED file of 18S/28S rDNA arrays expanded by flanking anchor bp.
-        Structure: [ val(meta), path(bed) ]
-      pattern: "*.rdna_regions.bed"
-  - rdna_assembly_fasta:
-      type: file
-      description: |
-        FASTA file of Flye metagenome assembly of rDNA arrays and anchors.
-        Structure: [ val(meta), path(fasta) ]
-      pattern: "assembly.fasta"
-  - rdna_assembly_gfa:
-      type: file
-      description: |
-        GFA repeat graph file from Flye assembly of rDNA arrays.
-        Structure: [ val(meta), path(gfa) ]
-      pattern: "assembly_graph.gfa"
-  - rdna_assembly_info:
-      type: file
-      description: |
-        Text file with contig info and repeat status from Flye assembly.
-        Structure: [ val(meta), path(txt) ]
-      pattern: "assembly_info.txt"
-  - rdna_assembly_paf:
-      type: file
-      description: |
-        PAF alignment of the Flye rDNA assembly contigs against the baseline assembly. Used to
-        identify the single-copy core anchor of each resolved cassette: a contig aligning to the
-        locus chromosome at high MAPQ. Also confirms the chromosome a resolved array belongs to.
-        Structure: [ val(meta), path(paf) ]
-      pattern: "*.paf"
   - pde_segments_bed:
       type: file
       description: |
@@ -206,6 +118,30 @@ output:
         TSV file containing classified telomeric junction clusters.
         Structure: [ val(meta), path(tsv) ]
       pattern: "*.telomeric_junctions.tsv"
+  - grs_quantized_bed:
+      type: file
+      description: |
+        Quantized, RED-masked coverage at the inferred GRS depth.
+        Structure: [ val(meta), path(bed) ]
+      pattern: "*.quantized.red_masked.bed"
+  - class_regions_bed:
+      type: file
+      description: |
+        Per-region depth over the final core / GRS / uncertain segments.
+        Structure: [ val(meta), path(bed) ]
+      pattern: "*.class.regions.bed.gz"
+  - fissions_tsv:
+      type: file
+      description: |
+        Candidate fission sites from segmentation.
+        Structure: [ val(meta), path(tsv) ]
+      pattern: "*.fissions.tsv"
+  - teloclip_overhangs:
+      type: directory
+      description: |
+        Soft-clipped telomeric overhangs extracted by teloclip.
+        Structure: [ val(meta), path(dir) ]
+      pattern: "*_teloclip_overhangs"
 
 authors:
   - "@pgonzale60"

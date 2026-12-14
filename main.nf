@@ -53,28 +53,7 @@ workflow NFCORE_PDEFINISHER {
     components_fasta           = PDEFINISHER.out.components_fasta
     mitochondrial_fasta        = PDEFINISHER.out.mitochondrial_fasta
     graph_evidence             = PDEFINISHER.out.graph_evidence
-    segregated_fastas          = PDEFINISHER.out.segregated_fastas
-    curation_audit             = PDEFINISHER.out.curation_audit
-    curated_pde_segments       = PDEFINISHER.out.curated_pde_segments
-    curated_repeats            = PDEFINISHER.out.curated_repeats
-    blueprint_json             = PDEFINISHER.out.blueprint_json
-    blueprint_md               = PDEFINISHER.out.blueprint_md
-    scorecard_json             = PDEFINISHER.out.scorecard_json
-    report_md                  = PDEFINISHER.out.report_md
-    validation_json            = PDEFINISHER.out.validation_json
-    validation_md              = PDEFINISHER.out.validation_md
-    curated_bam                = PDEFINISHER.out.curated_bam
-    curated_bai                = PDEFINISHER.out.curated_bai
-    best_core_motif            = PDEFINISHER.out.best_core_motif
-    core_motif_metrics_json    = PDEFINISHER.out.core_motif_metrics_json
-    grid_summary_tsv           = PDEFINISHER.out.grid_summary_tsv
-    best_auxiliary_motif       = PDEFINISHER.out.best_auxiliary_motif
-    bipartite_spacing_tsv      = PDEFINISHER.out.bipartite_spacing_tsv
-    motif_discovery_report_md  = PDEFINISHER.out.motif_discovery_report_md
-    fimo_genome_hits           = PDEFINISHER.out.fimo_genome_hits
-    fimo_annotated_hits        = PDEFINISHER.out.fimo_annotated_hits
-    motif_distribution_summary = PDEFINISHER.out.motif_distribution_summary
-    motif_distribution_report  = PDEFINISHER.out.motif_distribution_report
+    bam_evidence               = PDEFINISHER.out.bam_evidence
     summary_md                 = PDEFINISHER.out.summary_md
     summary_tsv                = PDEFINISHER.out.summary_tsv
     summary_json               = PDEFINISHER.out.summary_json
@@ -133,28 +112,7 @@ workflow {
     components_fasta           = NFCORE_PDEFINISHER.out.components_fasta
     mitochondrial_fasta        = NFCORE_PDEFINISHER.out.mitochondrial_fasta
     graph_evidence             = NFCORE_PDEFINISHER.out.graph_evidence
-    segregated_fastas          = NFCORE_PDEFINISHER.out.segregated_fastas
-    curation_audit             = NFCORE_PDEFINISHER.out.curation_audit
-    curated_pde_segments       = NFCORE_PDEFINISHER.out.curated_pde_segments
-    curated_repeats            = NFCORE_PDEFINISHER.out.curated_repeats
-    blueprint_json             = NFCORE_PDEFINISHER.out.blueprint_json
-    blueprint_md               = NFCORE_PDEFINISHER.out.blueprint_md
-    scorecard_json             = NFCORE_PDEFINISHER.out.scorecard_json
-    report_md                  = NFCORE_PDEFINISHER.out.report_md
-    validation_json            = NFCORE_PDEFINISHER.out.validation_json
-    validation_md              = NFCORE_PDEFINISHER.out.validation_md
-    curated_bam                = NFCORE_PDEFINISHER.out.curated_bam
-    curated_bai                = NFCORE_PDEFINISHER.out.curated_bai
-    best_core_motif            = NFCORE_PDEFINISHER.out.best_core_motif
-    core_motif_metrics_json    = NFCORE_PDEFINISHER.out.core_motif_metrics_json
-    grid_summary_tsv           = NFCORE_PDEFINISHER.out.grid_summary_tsv
-    best_auxiliary_motif       = NFCORE_PDEFINISHER.out.best_auxiliary_motif
-    bipartite_spacing_tsv      = NFCORE_PDEFINISHER.out.bipartite_spacing_tsv
-    motif_discovery_report_md  = NFCORE_PDEFINISHER.out.motif_discovery_report_md
-    fimo_genome_hits           = NFCORE_PDEFINISHER.out.fimo_genome_hits
-    fimo_annotated_hits        = NFCORE_PDEFINISHER.out.fimo_annotated_hits
-    motif_distribution_summary = NFCORE_PDEFINISHER.out.motif_distribution_summary
-    motif_distribution_report  = NFCORE_PDEFINISHER.out.motif_distribution_report
+    bam_evidence               = NFCORE_PDEFINISHER.out.bam_evidence
     summary_md                 = NFCORE_PDEFINISHER.out.summary_md
     summary_tsv                = NFCORE_PDEFINISHER.out.summary_tsv
     summary_json               = NFCORE_PDEFINISHER.out.summary_json
@@ -190,92 +148,8 @@ output {
         path { meta, _directory -> PdePublish.pathFor(params, meta, "curated_assembly/${meta.id}") }
         mode params.publish_dir_mode
     }
-    segregated_fastas {
-        path { Object[] args -> PdePublish.pathFor(params, args[0], "curated_assembly") }
-        mode params.publish_dir_mode
-    }
-    curation_audit {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curated_assembly") }
-        mode params.publish_dir_mode
-    }
-    curated_pde_segments {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curated_assembly") }
-        mode params.publish_dir_mode
-    }
-    curated_repeats {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curated_assembly") }
-        mode params.publish_dir_mode
-    }
-    blueprint_json {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curation_synthesis") }
-        mode params.publish_dir_mode
-    }
-    blueprint_md {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curation_synthesis") }
-        mode params.publish_dir_mode
-    }
-    scorecard_json {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curation_evaluation") }
-        mode params.publish_dir_mode
-    }
-    report_md {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curation_evaluation") }
-        mode params.publish_dir_mode
-    }
-    validation_json {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curation_validation") }
-        mode params.publish_dir_mode
-    }
-    validation_md {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curation_validation") }
-        mode params.publish_dir_mode
-    }
-    curated_bam {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curation_validation") }
-        mode params.publish_dir_mode
-    }
-    curated_bai {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "curation_validation") }
-        mode params.publish_dir_mode
-    }
-    best_core_motif {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
-        mode params.publish_dir_mode
-    }
-    core_motif_metrics_json {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
-        mode params.publish_dir_mode
-    }
-    grid_summary_tsv {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
-        mode params.publish_dir_mode
-    }
-    best_auxiliary_motif {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
-        mode params.publish_dir_mode
-    }
-    bipartite_spacing_tsv {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
-        mode params.publish_dir_mode
-    }
-    motif_discovery_report_md {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
-        mode params.publish_dir_mode
-    }
-    fimo_genome_hits {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
-        mode params.publish_dir_mode
-    }
-    fimo_annotated_hits {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
-        mode params.publish_dir_mode
-    }
-    motif_distribution_summary {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
-        mode params.publish_dir_mode
-    }
-    motif_distribution_report {
-        path { meta, _file -> PdePublish.pathFor(params, meta, "motif_discovery") }
+    bam_evidence {
+        path { meta, _file -> PdePublish.pathFor(params, meta, "bam_evidence") }
         mode params.publish_dir_mode
     }
     // Cohort-level outputs:

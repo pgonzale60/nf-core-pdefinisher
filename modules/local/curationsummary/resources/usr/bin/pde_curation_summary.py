@@ -89,7 +89,7 @@ def load_scorecard(filepath):
 def classify_tier(sample_data):
     """
     Classify sample into an executive curation status tier. End-cap completeness and the
-    finished germline T2T criterion are evaluated by pde_evaluate_curation.py; this only ranks them:
+    finished germline T2T criterion are evaluated by final_assessment.py; this only ranks them:
       - Tier 1: Gold (finished germline T2T)
       - Tier 2: Silver (complete end caps, or gapless near-complete caps >=85%)
       - Tier 3: Bronze (Substantially Improved)

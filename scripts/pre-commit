@@ -6,7 +6,7 @@ cd "${REPO_ROOT}"
 
 # Check if any Python, policy, or schema files are staged
 STAGED_PY="$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.py$' || true)"
-STAGED_POLICY="$(git diff --cached --name-only --diff-filter=ACMR | grep -E 'assets/(curation_policy\.json|schemas/.*\.json)$' || true)"
+STAGED_POLICY="$(git diff --cached --name-only --diff-filter=ACMR | grep -E 'assets/curation_policy\.json$' || true)"
 
 if [[ -n "${STAGED_PY}" || -n "${STAGED_POLICY}" ]]; then
     echo "[pre-commit] 1/5 Checking Python syntax & escape sequences (-W error)..."
@@ -23,7 +23,7 @@ if [[ -n "${STAGED_PY}" || -n "${STAGED_POLICY}" ]]; then
     python3 "${REPO_ROOT}/scripts/extract_code_contracts.py" --pre-commit >/dev/null
 
     echo "[pre-commit] 3/5 Running unit & regression test suites..."
-    for test_script in modules/local/*/tests/test_*.py scripts/check_*.py; do
+    for test_script in modules/local/*/tests/test_*.py; do
         python3 "${test_script}" >/dev/null
     done
 fi

@@ -11,19 +11,12 @@ In species with PDE, mixed germline and somatic sequencing libraries complicate 
 
 ### Pipeline architecture
 
-The graph-assisted route projects phased telomere families onto the whole-genome GFA and curated FASTA. `gfapdefinisher` reports competing paths and the molecules supporting each candidate. Reviewed graph edits and approved HiFi gap patches contribute to the final assembly. The BAM route uses the following stages.
+The graph-assisted route projects phased telomere families onto the whole-genome GFA and curated FASTA. `gfapdefinisher` reports competing paths and the molecules supporting each candidate. Reviewed graph edits and approved HiFi gap patches contribute to the final assembly. The BAM route (assembly plus aligned BAM) is evidence-only: it never edits a FASTA and emits no curated FASTA or AGP. `PDE_RECONNAISSANCE` publishes to `bam_evidence/`:
 
-1. **`PDE_RECONNAISSANCE`** — Parallel evidence collection on the input assembly:
-   - Long-read alignment (`minimap2`), read-depth profiling (`mosdepth`), structural variant calling (`Sniffles2`), neo-telomere breakpoint detection (`DELFIES`), ribosomal DNA profiling (`barrnap`), tandem repeat masking (`RED`), and unplaced-to-chromosome whole-genome alignment.
-   - Putative Germline-Restricted Sequence (`IDENTIFYPUTATIVEGRS`) classification from multi-modal coverage, telomere, and somatic/germline read signatures.
-2. **`CURATIONSYNTHESIS`** — Automated synthesis of evidence into an explicit curation plan (`curation_plan.json`) identifying scaffold gaps, uncapped chromosome terminals, rDNA array fractures, and trans-chromosomal germline links.
-3. **`CURATION_RESOLUTION`** — Targeted curation proposals:
-   - `TARGETEDGAPASSEMBLY`: Local `hifiasm` assembly and graph bridging across internal scaffold gaps.
-   - `TELOMEREWALKER`: Proposes extensions from local read evidence for review under the curation policy.
-   - `RDNACASSETTERESOLVER` and `TRANSCHROMOSOMALLINKRESOLVER`: Evaluate rDNA flanking connections and germline-bridged chromosome ends.
-4. **`ASSEMBLY_SURGERY`** — Deterministic AGP and FASTA reconstruction (`CURATIONAGPGENERATOR`) governed by declarative policy thresholds (`assets/curation_policy.json`).
-5. **`CURATION_EVALUATION` & `CURATION_VALIDATION`** — Post-surgery audit of gap closures, telomere extensions, read-support verification, and multi-evidence somatic/germline architecture classification (`CURATIONSUMMARY`).
-6. **`PDE_CURATED_VALIDATION`** — Independent re-alignment (`minimap2`), coverage (`mosdepth`), neo-telomere (`DELFIES`), and GRS validation on the final curated assembly.
+1. **GRS segmentation** — `DELFIES` neo-telomere breakpoints, `mosdepth` coverage, `RED` repeats, `IDENTIFYPUTATIVEGRS`, `MOSDEPTHQUANTIZE`, `GFASTATSGAPS`, `SEGMENTQUANTIZED` and `MOSDEPTHCLASS`. `<assembly_name>.pde_segments.bed` classifies each region as core, germline-restricted (GRS) or uncertain.
+2. **Chromosome-end evidence** — soft-clipped end reads (`SOFTCLIPENDS`), teloclip overhangs (`TELOCLIP_EXTRACT`) and telomeric junction profiling (`TELOMERICJUNCTIONPROFILER`).
+
+Only the graph route can deliver a curated FASTA.
 
 ## Usage
 
@@ -61,14 +54,6 @@ Optional parameters:
 
 See [release validation](docs/release_validation.md) for a small installation test, the DF5120 benchmark inputs and expected outputs, and delivery verification commands.
 
-## Recon + motif only
-
-To run mosdepth coverage, DELFIES S2G, GRS segment definition and CBM motif discovery without assembly surgery, rDNA assembly, read fishing or softclip analysis:
-
-```bash
-nextflow run recon_motif.nf --input samplesheet.csv --outdir results
-```
-
 ## Package a reviewed assembly
 
 Run `python3 scripts/package_reviewed_assembly.py --help` to package an accepted
@@ -90,7 +75,7 @@ Every graph delivery is also audited for sequence that its edits duplicated: `ev
 
 The workflow publishes identified mitochondrial records such as `scaffold_MT` to `mitochondrial_assembly/<sample>.mitochondrial.fasta`. The nuclear FASTA, AGP and component FASTA are published together in `curated_assembly/`.
 
-To collect both sources of proposals for the same sample, supply `assembly_name` and a BAM aligned to the input curated FASTA on the graph row. The BAM resolvers run before surgery and contribute their blueprint and manifests to `curation_edit_plan.json`. The plan records curated-reference coordinates, competing graph placements, and the decision for each proposal. Optional motif discovery uses the same input FASTA and BAM coordinates.
+A graph row that also supplies `assembly_name` and a BAM aligned to the input FASTA additionally publishes the BAM-route evidence under `bam_evidence/`; that evidence does not edit the delivery.
 
 ### Approve graph closures per chromosome end
 
@@ -120,7 +105,7 @@ An approval of a join requires typed spanning evidence. At least one of the list
 
 ### Approve HiFi gap patches
 
-Review `evidence/hifi_gap_patches.json` and the sequence payloads in `evidence/hifi_patch_sequences.fasta`. On the next run, set the samplesheet column `hifi_patch_approvals` to a JSON file containing the curated reference checksum and the IDs and sequence checksums you approve. Copy these values from the gap-patch report. Run with `-resume` to reuse the BAM resolver tasks.
+Review `evidence/hifi_gap_patches.json` and the sequence payloads in `evidence/hifi_patch_sequences.fasta`. On the next run, set the samplesheet column `hifi_patch_approvals` to a JSON file containing the curated reference checksum and the IDs and sequence checksums you approve. Copy these values from the gap-patch report.
 
 ```json
 {
@@ -130,7 +115,7 @@ Review `evidence/hifi_gap_patches.json` and the sequence payloads in `evidence/h
 }
 ```
 
-The workflow applies approved patches after any reviewed graph replay. A patch must target an internal N-gap in the curated reference. At least one resolver-reported flank must uniquely anchor the locus in each assembly, and both flanks must delimit an intact gap in the accepted assembly in the expected order and orientation. The workflow records patches that are already present or withheld, including attempts to replace accepted graph sequence, anchored rDNA placeholders, or unresolved satellite ports. The final FASTA and AGP include the applied patches, and the assembly plan records their source and final coordinates.
+The workflow applies approved patches after any reviewed graph replay. A patch must target an internal N-gap in the curated reference. At least one reported flank must uniquely anchor the locus in each assembly, and both flanks must delimit an intact gap in the accepted assembly in the expected order and orientation. The workflow records patches that are already present or withheld, including attempts to replace accepted graph sequence, anchored rDNA placeholders, or unresolved satellite ports. The final FASTA and AGP include the applied patches, and the assembly plan records their source and final coordinates.
 
 The graph evidence bundle includes `curated_end_review.tsv`, `graph_end_proposals.tsv`, and `family_placements.tsv`. `sequence_gaps.tsv` records both linkage and missing sequence. For an anchored rDNA array the flanking connection is supported, while the sequence and copy order within the array remain unresolved. `unresolved_joins.tsv` records gaps with unresolved or unassessed linkage, including tandem repeats with competing distal placements.
 
@@ -139,10 +124,6 @@ The graph evidence bundle includes `curated_end_review.tsv`, `graph_end_proposal
 With `--auto_approve`, a graph row delivers in a single run. The workflow drafts any recipe or approval the samplesheet does not supply; supplied `graph_recipe`, `graph_approvals` and `hifi_patch_approvals` always take precedence. Without a `graph_recipe`, it assigns each nuclear chromosome the one `finish` scaffold that covers most of it. The scaffold must align to no other chromosome, and at least one of its ends must be a primary unitig carrying a canonical telomere tract of at least `cap_min_repeats` repeats at the tip. An end that does not qualify stays open, and chromosomes without a qualifying scaffold keep their curated sequence. With a recipe, it drafts a closure approval for each graph end that has one curated placement and a port at the recipe's chromosome end. A `resolved` end qualifies through its finish path; any other end also needs one unique or preferred candidate and a spanning molecule that distinguishes it from competing candidates. The inward anchor is the outermost window of the curated alignment that occurs once in both assemblies. It approves every HiFi gap patch with a valid payload.
 
 Drafted approvals pass the same checks as reviewed ones, so the edit plan can still withhold them. [`assets/auto_approve_policy.json`](assets/auto_approve_policy.json) holds the thresholds. These thresholds favour proposing a join, because a curator can revert a delivered join more easily than recover a missed one. The run records `mode: auto_approved`, the policy checksum and counts in `inputs.json`. `evidence/` holds `auto_recipe.json`, `graph_closure_approvals.json`, `hifi_patch_approvals.json` and `auto_approval_decisions.tsv`; the TSV gives the decision and reason for every chromosome, graph end, patch and read fill. Supplying these files as `graph_recipe`, `graph_approvals` and `hifi_patch_approvals` with `--auto_approve` reproduces the delivery; without `--auto_approve` it reproduces it without the read fills. To revert a join, remove its entry from the approval file and rerun with `-resume`.
-
-With BAM evidence, `--auto_approve` also applies the curation cards' internal gap edits that need no new sequence, as the BAM route does: `INVERT_AND_STITCH` (drop the gap and invert the block), `CLOSE_GAP_COLINEAR` and `EXCISE_DUMMY_GAP` (stitch the flanks), and `EXCISE_OVERLAP_ARTIFACT` (cut the card's `excise_range`). Each edit is cut from the curated reference with its flanks and located in the delivery by that sequence alone, so it applies only when the span and its flanks occur exactly once and no graph closure, patch or finish scaffold changed them; an inverted block may only hold reference sequence, and only unclassified gaps are dropped. An overlap-artifact cut also needs at least `overlap_min_kmer_fraction` of the 31-mers cut on each side to survive within `overlap_slack_bp` beyond the other side, so no sequence that is not duplicated is dropped. Overlapping edits keep the first. Each inversion card rests on one split-read junction, so an inversion is applied only when its block is at most `gap_edits.invert_max_bp` (1 Mb) and the card's split-read fraction is at least `invert_min_read_fraction` (0.5); larger or weaker ones are withheld for review. `evidence/gap_edits.json` and `auto_approval_decisions.tsv` record every card with its reason, and the edits enter the assembly plan so the AGP and the duplication audit see them. Switch a class off under `gap_edits.classes` in the policy to leave its gaps open. `TRANSLOCATE_CONTIG_CANDIDATE` cards are not edits on either route; only the trans-chromosomal resolver's transfer outcomes are, and the graph route does not apply them.
-
-For rows with BAM evidence, `--auto_approve` then lets the read-based resolvers fill what the graph left open. Each chromosome end and gap takes one source, in order of confidence: an accepted graph closure, then a read fill, then the curated reference. A telomere-walker extension or terminal rDNA cassette applies only to an end without an accepted closure whose sequence no other source changed; a capped cassette is preferred to the walker, and at most one fill applies per end. An internal rDNA cassette fills its gap only when unique flanks show that neither a closure nor a HiFi patch changed it. A fill is withheld if the retained tip is already telomeric, if a capping fill leaves the tip open, or if at least a fifth of its non-telomeric 31-mers already occur within 100 kb on the same record, in its graph-sourced sequence or in an earlier fill; this stops a second copy of an rDNA array or subtelomere on one arm. `evidence/read_fallbacks.json` lists every candidate with its decision and, for each fill that reached the check, the measured shared 31-mer fraction and the record regions the shared k-mers fall in, and `assembly_plan.json` marks filled parts as `telomere_walker` or `rdna_cassette`.
 
 ## Audit chromosome ends on a curated assembly
 
