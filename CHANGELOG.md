@@ -13,6 +13,7 @@ First software release of nf-core/pdefinisher.
 - `DELFIES` publishes `breakpoint_foci__S2G.tsv`; `PDE_IDENTIFYPUTATIVEGRS` builds breakpoints from its per-strand support instead of the collapsed `breakpoint_locations.bed`, so reciprocal micro-GRS cuts are kept (#37).
 - Per-species publishing now writes to `<species>/analysis/<assembly_name>/pdefinisher/<dir>`; new optional samplesheet column `assembly_name`, required when `per_species_outdir` is set (#35).
 - Per-end evidence ledger (#189, #195, #197): every sample with an assembly and a HiFi BAM gets `end_ledger/<sample>.end_ledger.tsv`, with one row per end of each declared chromosome. It answers separately whether the telomere is real, whether the germline chromosome ends there, and whether reads link the tip to its chromosome, and names the data that would settle the rest. Evidence comes from the HiFi reads and from unitigs assembled from the telomere-bearing HiFi reads.
+- `scripts/planted_end_controls.py` plants chromosome ends with a known answer in real data and counts the wrong ledger answers (#197).
 
 ### Changed
 
