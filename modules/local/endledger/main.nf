@@ -23,7 +23,7 @@ process ENDLEDGER {
     def eff_telo     = meta.telomere_repeat ?: telomere_repeat
     def unitigs_arg  = unitigs && unitig_paf ? "--unitigs \"${unitigs}\" --unitig-paf \"${unitig_paf}\"" : ''
     """
-    # Tool: pde_end_ledger.py | Script-SHA: a1997d50b9c84a8c
+    # Tool: pde_end_ledger.py | Script-SHA: e73bdfd2a4034889
     pde_end_ledger.py \\
         --sample "${prefix}" \\
         --assembly "${assembly}" \\

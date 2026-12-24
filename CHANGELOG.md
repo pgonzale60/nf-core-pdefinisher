@@ -30,4 +30,5 @@ First software release of nf-core/pdefinisher.
 ### Fixed
 
 - `ENDLEDGER` no longer calls `CAP` for telomere on the input tip without read support, for ends that reads continue past, for possible somatic breaks with few reads, or on one telomere molecule. ONT-miscalled telomere is not counted, and patches prefer unitig and HiFi sequence over ONT (#194).
+- `ENDLEDGER` keeps telomere-ending reads whose tail also aligns to another locus, and counts each read only at the end that holds its innermost uniquely placed segment (#195).
 - Workflow outputs now honour `--outdir` instead of landing in `./results` (#72).

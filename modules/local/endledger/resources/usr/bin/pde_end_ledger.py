@@ -185,14 +185,36 @@ def tip_distance(aln, end):
 
 class Molecule:
     """One record's evidence at one end: where its non-telomeric extension stops and any tract after it."""
-    __slots__ = ("name", "source", "aln", "ext", "cut", "repeats", "tract_bp", "foldback", "slice", "anchor_q")
+    __slots__ = ("name", "source", "aln", "ext", "cut", "repeats", "tract_bp", "foldback", "slice", "anchor_q",
+                 "tail_elsewhere")
 
     def anchored(self, policy):
         return self.aln.mapq >= policy["min_mapq"] and self.aln.alnlen >= policy["min_flank_bp"]
 
 
+def enters_from_elsewhere(aln, end, records_by_read, policy):
+    """True if the read's sequence inward of this anchor is uniquely placed outside this chromosome arm.
+
+    The telomere is outward, so a read belongs to the end that holds its innermost unique segment. An anchor
+    further out is then a copy of a sequence shared between ends.
+    """
+    lo, hi = (0, aln.qs) if outward_dir(aln, end) == 1 else (aln.qe, aln.qlen)
+    for other in records_by_read.get(aln.q, ()):
+        if other is aln or other.mapq < policy["min_mapq"] or other.alnlen < policy["min_flank_bp"]:
+            continue
+        if min(hi, other.qe) - max(lo, other.qs) < policy["intervening_min_bp"]:
+            continue
+        if other.t != aln.t or tip_distance(other, end) < -other.tlen / 2:
+            return True
+    return False
+
+
 def analyse_record(aln, end, seq, records_by_read, finder, policy, source):
-    """Evaluate one anchor record at `end`. Returns a Molecule, or None if the outward clip is chimeric."""
+    """Evaluate one anchor record at `end` as a Molecule.
+
+    Sequence between the anchor and a terminal tract may resemble another locus (tail_elsewhere). Without a
+    terminal tract the outward extension stops where such an alignment starts, because it may be a chimera.
+    """
     d = outward_dir(aln, end)
     a_end = tip_distance(aln, end)
     q_out = aln.qe if d == 1 else aln.qs
@@ -209,6 +231,7 @@ def analyse_record(aln, end, seq, records_by_read, finder, policy, source):
     mol = Molecule()
     mol.name, mol.source, mol.aln = aln.q, source, aln
     mol.repeats, mol.tract_bp, mol.foldback, mol.slice, mol.cut = 0, 0, False, None, None
+    mol.tail_elsewhere = False
     mol.anchor_q = q_out
     chimeric_off = None
     for other in sorted(interv, key=lambda o: abs((o.qs if d == 1 else o.qe) - q_out)):
@@ -226,10 +249,15 @@ def analyse_record(aln, end, seq, records_by_read, finder, policy, source):
     tract = None
     if seq is not None and clip_len > 0:
         seg = seq[aln.qe:] if d == 1 else revcomp(seq[:aln.qs])
-        tract = finder.terminal_tract(seg[:limit])
-        if tract and (tract[2] < policy["tract_detect_min_repeats"] or tract[0] > policy["tract_offset_max_bp"]):
+        for stop_at in dict.fromkeys((clip_len, limit)):
+            tract = finder.terminal_tract(seg[:stop_at])
+            if tract and (tract[2] < policy["tract_detect_min_repeats"] or tract[0] > policy["tract_offset_max_bp"]):
+                tract = None
+            if tract and (stop_at == limit or tract[3] >= policy["exact_run_min_units"][source]):
+                break
             tract = None
     if tract:
+        mol.tail_elsewhere = tract[0] > limit
         start, stop, units, exact = tract
         mol.ext = a_end + start
         if exact < policy["exact_run_min_units"][source]:
@@ -254,6 +282,8 @@ def best_molecules(alns_by_chrom, chrom, tlen, end, seqs, records_by_read, finde
     per_read = defaultdict(list)
     for a in tip_records(alns_by_chrom, chrom, tlen, end, policy["tip_window_bp"] + tip_tract_bp):
         if a.mapq < policy["min_mapq"] or a.alnlen < policy["min_flank_bp"]:
+            continue
+        if enters_from_elsewhere(a, end, records_by_read, policy):
             continue
         mol = analyse_record(a, end, seqs.get(a.q), records_by_read, finder, policy, source)
         per_read[a.q].append(mol)
@@ -480,7 +510,7 @@ def ladder_end(ctx, chrom, end):
         if len(K) >= p["somatic_cluster_min_reads"]:
             notes.append(f"rung3:somatic_cluster_is_outermost;beyond={len(beyond_K)}")
         elif len(beyond_K) >= p["min_reads_beyond_somatic"]:
-            notes.append(f"rung3:{len(beyond_K)}_reads_continue_past_tract;not_terminal")
+            notes.append(f"rung3:{len(beyond_K)}_reads_continue_past_site;site_not_terminal")
         else:
             support = len(crossers) if S is not None else len(kq)
             need = p["min_reads_beyond_somatic"]
@@ -514,6 +544,9 @@ def ladder_end(ctx, chrom, end):
                 lo, hi = patch_mol.slice
                 patch_text = fmt_slice("read", patch_mol.name, lo, hi, a.strand)
                 row["terminal_structure"] = structure_from_reads
+                shared = sum(1 for m in K if m.tail_elsewhere)
+                if shared:
+                    notes.append(f"tail_resembles_another_locus={shared}")
             # expected support lambda
             depth = arm_depth(pooled_alns, chrom, tlen, end, site, p)
             if S is not None and depth is not None and tract_ended + len(crossers) > 0:
