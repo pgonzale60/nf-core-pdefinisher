@@ -15,6 +15,13 @@ CHROM_LEN = 200000
 ARM = 1500
 
 
+S, U = "supported", "unsupported"
+
+
+def claims(row):
+    return row["telomere"], row["germline_end"]
+
+
 def rnd(rng, n):
     # no telomere-like composition: draw from a 3-letter alphabet without the motif's G/C pairing
     return "".join(rng.choice("ACT") for _ in range(n))
@@ -52,7 +59,7 @@ class Scenario:
         aln = te - ts
         self.paf.append("\t".join(map(str, [name, qlen, qs, qe, strand, chrom, CHROM_LEN, ts, te, aln, aln, mapq, "tp:A:P"])))
 
-    def run(self, *, ports=None, unitigs=None, chroms=None, policy=None, extra=()):
+    def run(self, *, unitigs=None, chroms=None, policy=None, extra=()):
         t = self.tmp
         policy_path = POLICY
         if policy:
@@ -65,9 +72,6 @@ class Scenario:
         cmd = ["--sample", "S", "--assembly", str(t / "asm.fa"), "--policy", str(policy_path), "--reads", str(t / "reads.fa"),
                "--paf", f"hifi={t / 'hifi.paf'}", "--out", str(t / "ledger.tsv"), "--chromosomes", chroms or "",
                "--telomere-repeat", MOTIF, *extra]
-        if ports:
-            (t / "ports.tsv").write_text("chrom\tend\tkind\tid\n" + "".join("\t".join(p) + "\n" for p in ports))
-            cmd += ["--port-evidence", str(t / "ports.tsv")]
         if unitigs:
             seqs, pafs = unitigs
             (t / "unitigs.fa").write_text("".join(f">{n}\n{s}\n" for n, s in seqs.items()))
@@ -87,7 +91,7 @@ def test_cap_needs_two_germline_crossers_beyond_a_somatic_cluster(tmp_path):
     somatic(sc)
     cap = [sc.read("I", "3p", "+", 600, 35), sc.read("I", "3p", "-", 600, 38)]
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "CAP" and row["status"] == "proposed" and row["terminal_structure"] == "linear"
+    assert claims(row) == (S, S) and row["status"] == "proposed" and row["terminal_structure"] == "linear"
     assert (row["crossing_reads"], row["tract_ended_reads"]) == ("2", "16")
     assert int(row["tract_repeats"]) >= 30
     assert set(row["cap_reads"].split(",")) == set(cap)
@@ -102,23 +106,23 @@ def test_cap_needs_two_germline_crossers_beyond_a_somatic_cluster(tmp_path):
         assert q[lo:hi].endswith(MOTIF * 30)
     else:
         assert q[lo:hi].startswith(el.revcomp(MOTIF * 30))
-    assert sc.run()[("I", "5p")]["call"] == "OPEN"
+    assert claims(sc.run()[("I", "5p")]) == ("absent", "undecided")
 
 
-def test_single_crosser_is_provisional(tmp_path):
+def test_single_crosser_is_not_supported(tmp_path):
     sc = Scenario(tmp_path)
     somatic(sc)
     sc.read("I", "3p", "+", 600, 35)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "PROVISIONAL" and row["crossing_reads"] == "1"
-    assert "single_molecule" in row["notes"]
+    assert claims(row) == (U, "undecided") and row["crossing_reads"] == "1"
+    assert "single_telomere_molecule" in row["notes"]
 
 
-def test_somatic_cluster_without_crossers_is_open(tmp_path):
+def test_somatic_cluster_without_crossers_leaves_the_germline_end_undecided(tmp_path):
     sc = Scenario(tmp_path)
     somatic(sc)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "OPEN" and row["crossing_reads"] == "0" and row["tract_ended_reads"] == "16"
+    assert claims(row) == (S, "undecided") and row["crossing_reads"] == "0" and row["tract_ended_reads"] == "16"
     assert row["patch_source"] == "." and "somatic=yes" in row["somatic_cluster"]
 
 
@@ -128,7 +132,7 @@ def test_5p_mirror_of_cap(tmp_path):
     sc.read("I", "5p", "+", 500, 40)
     sc.read("I", "5p", "-", 500, 33)
     row = sc.run()[("I", "5p")]
-    assert row["call"] == "CAP" and row["crossing_reads"] == "2"
+    assert claims(row) == (S, S) and row["crossing_reads"] == "2"
 
 
 def test_short_tract_is_not_cap(tmp_path):
@@ -136,7 +140,7 @@ def test_short_tract_is_not_cap(tmp_path):
     for _ in range(3):
         sc.read("I", "3p", "+", 300, 20)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "OPEN" and "tract_below_30_repeats" in row["notes"] and row["patch_source"] == "."
+    assert claims(row) == (U, "undecided") and "tract_below_30_repeats" in row["notes"] and row["patch_source"] == "."
 
 
 def test_motif_only_read_without_anchor_is_not_cap(tmp_path):
@@ -145,34 +149,17 @@ def test_motif_only_read_without_anchor_is_not_cap(tmp_path):
         sc.read("I", "3p", "+", 0, 60, arm_bp=300)
     for _ in range(3):  # a repeat-region multimapper is below min_mapq
         sc.read("I", "3p", "+", 0, 60, mapq=3)
-    assert sc.run()[("I", "3p")]["call"] == "OPEN"
+    assert claims(sc.run()[("I", "3p")]) == ("absent", "undecided")
 
 
-def test_reads_continuing_past_a_small_tract_cluster_make_it_not_terminal(tmp_path):
+def test_reads_continuing_past_a_small_tract_cluster_contradict_the_end(tmp_path):
     sc = Scenario(tmp_path)
     sc.read("I", "3p", "+", 0, 40)
     sc.read("I", "3p", "+", 0, 40)
     for _ in range(3):
         sc.read("I", "3p", "+", 900, 0)  # plain clip, extends 900 bp beyond the tract cut
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "OPEN" and "not_terminal" in row["notes"]
-
-
-def test_satellite_assignment_alone_is_satellite_port_not_cap(tmp_path):
-    sc = Scenario(tmp_path, chroms=("I", "II"))
-    sc.read("I", "3p", "+", 0, 0)
-    rows = sc.run(ports=[("II", "5p", "satellite", "fam7")])
-    assert rows[("II", "5p")]["call"] == "SATELLITE_PORT" and "rung5" in rows[("II", "5p")]["notes"]
-    assert rows[("II", "3p")]["call"] == "OPEN"
-
-
-def test_satellite_assignment_does_not_override_read_evidence(tmp_path):
-    sc = Scenario(tmp_path)
-    sc.core_depth(20)
-    sc.read("I", "3p", "+", 400, 35)
-    sc.read("I", "3p", "+", 400, 36)
-    row = sc.run(ports=[("I", "3p", "exclusion", "x")])[("I", "3p")]
-    assert row["call"] == "CAP"
+    assert claims(row) == (S, "contradicted")
 
 
 def test_foldback_molecules_record_inverted_dup(tmp_path):
@@ -189,7 +176,7 @@ def test_foldback_molecules_record_inverted_dup(tmp_path):
         sc.add_paf(name, len(seq), 0, ARM, "+", "I", CHROM_LEN - ARM, CHROM_LEN, 60)
         sc.add_paf(name, len(seq), ARM, ARM + inv, "-", "I", CHROM_LEN - inv, CHROM_LEN, 60)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "CAP" and row["terminal_structure"] == "inverted_dup"
+    assert claims(row) == (S, S) and row["terminal_structure"] == "inverted_dup"
     assert "foldback_reads=2" in row["notes"]
     assert row["patch_source"].startswith("read:fold")
 
@@ -209,15 +196,15 @@ def test_reads_agreeing_on_a_tail_shared_with_another_end_cap_only_their_innermo
     sc.core_depth(20, chrom="II")
     shared_tail_reads(sc, 3)
     rows = sc.run(chroms="I;II")
-    assert rows[("I", "3p")]["call"] == "CAP" and "tail_resembles_another_locus=3" in rows[("I", "3p")]["notes"]
-    assert rows[("II", "5p")]["call"] == "OPEN" and rows[("II", "5p")]["tract_ended_reads"] == "0"
+    assert claims(rows[("I", "3p")]) == (S, S) and "tail_resembles_another_locus=3" in rows[("I", "3p")]["notes"]
+    assert rows[("II", "5p")]["telomere"] == "absent" and rows[("II", "5p")]["tract_ended_reads"] == "0"
 
 
-def test_one_read_with_a_tail_from_another_locus_is_at_most_provisional(tmp_path):
+def test_one_read_with_a_tail_from_another_locus_is_not_enough(tmp_path):
     sc = Scenario(tmp_path)
     sc.core_depth(20)
     shared_tail_reads(sc, 1, "+", (90000, 91500))
-    assert sc.run()[("I", "3p")]["call"] == "PROVISIONAL"
+    assert claims(sc.run()[("I", "3p")]) == (U, "undecided")
 
 
 def test_ends_of_one_chromosome_sharing_a_repeat_do_not_share_reads(tmp_path):
@@ -229,7 +216,7 @@ def test_ends_of_one_chromosome_sharing_a_repeat_do_not_share_reads(tmp_path):
         sc.add_paf(f"rep{i}", len(seq), 0, 4500, "+", "I", CHROM_LEN - 4500, CHROM_LEN, 60)
         sc.add_paf(f"rep{i}", len(seq), 3000, 7000, "-", "I", 0, 4000, 60)  # copy of the repeat at the other end
     rows = sc.run()
-    assert rows[("I", "3p")]["call"] == "CAP" and rows[("I", "5p")]["call"] == "OPEN"
+    assert claims(rows[("I", "3p")]) == (S, S) and rows[("I", "5p")]["telomere"] == "absent"
 
 
 def capped_tip(tmp_path, end="3p", repeats=50):
@@ -247,7 +234,7 @@ def test_frozen_tract_with_reads_ending_in_it_is_cap(tmp_path, end):
     for strand in "+-":
         sc.read("I", end, strand, 0, 0, arm_bp=5000)
     row = sc.run()[("I", end)]
-    assert row["call"] == "CAP" and row["tract_repeats"] == "50" and row["notes"].startswith("rung1")
+    assert claims(row) == (S, S) and row["tract_repeats"] == "50"
     assert (row["tract_ended_reads"], row["crossing_reads"]) == ("2", "0")
     kind, rec, span, _ = row["patch_source"].split(":")
     lo, hi = map(int, span.split("-"))
@@ -264,12 +251,12 @@ def test_frozen_tract_longer_than_the_aligned_reads_is_supported(tmp_path):
         te = CHROM_LEN - 10200 + 600
         sc.add_paf(f"long{i}", len(seq), 0, 4600, "+", "I", te - 4600, te, 60)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "CAP" and row["tract_ended_reads"] == "2"
+    assert claims(row) == (S, S) and row["tract_ended_reads"] == "2"
 
 
-def test_frozen_tract_without_reads_is_open(tmp_path):
+def test_frozen_tract_without_reads_is_unsupported(tmp_path):
     row = capped_tip(tmp_path, repeats=200).run()[("I", "3p")]
-    assert row["call"] == "OPEN" and "without_read_support" in row["notes"] and row["patch_source"] == "."
+    assert claims(row) == (U, "undecided") and "without_read_support" in row["notes"] and row["patch_source"] == "."
 
 
 def test_reads_that_stop_at_a_pasted_tract_do_not_support_it(tmp_path):
@@ -281,10 +268,10 @@ def test_reads_that_stop_at_a_pasted_tract_do_not_support_it(tmp_path):
         sc.reads[f"stop{i}"] = seq
         sc.add_paf(f"stop{i}", len(seq), 0, 5000, "+", "I", te - 5000, te, 60)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "OPEN" and "without_read_support" in row["notes"]
+    assert claims(row) == (U, "undecided") and "without_read_support" in row["notes"]
 
 
-def test_reads_continuing_past_a_frozen_tract_make_it_not_terminal(tmp_path):
+def test_reads_continuing_past_a_frozen_tract_contradict_the_end(tmp_path):
     sc = capped_tip(tmp_path)
     sc.core_depth(20)
     for _ in range(2):
@@ -292,11 +279,11 @@ def test_reads_continuing_past_a_frozen_tract_make_it_not_terminal(tmp_path):
     for _ in range(12):
         sc.read("I", "3p", "+", 8000, 0, arm_bp=5000)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "OPEN" and "not_terminal" in row["notes"]
+    assert claims(row) == (S, "contradicted")
     assert (row["tract_ended_reads"], row["crossing_reads"]) == ("2", "12")
 
 
-def test_unitig_alone_is_provisional_and_unitig_foldback_is_palindrome(tmp_path):
+def test_unitig_alone_is_unsupported_and_unitig_foldback_is_palindrome(tmp_path):
     sc = Scenario(tmp_path)
 
     def unitig(name, fold):
@@ -309,13 +296,13 @@ def test_unitig_alone_is_provisional_and_unitig_foldback_is_palindrome(tmp_path)
 
     seq, pafs = unitig("utg1", False)
     row = sc.run(unitigs=({"utg1": seq}, pafs))[("I", "3p")]
-    assert row["call"] == "PROVISIONAL" and row["graph_support"].startswith("utg1:45rep")
+    assert claims(row) == (U, "undecided") and row["graph_support"].startswith("utg1:45rep")
     assert row["patch_source"].startswith("unitig:utg1:")
 
     seq, pafs = unitig("utg2", True)
     row = sc.run(unitigs=({"utg2": seq}, pafs))[("I", "3p")]
     assert row["terminal_structure"] == "palindrome" and row["patch_source"] == "."
-    assert row["call"] != "CAP"
+    assert claims(row) == (U, "undecided")
 
 
 def test_ledger_has_two_ends_per_requested_chromosome(tmp_path):
@@ -334,7 +321,7 @@ def test_frozen_tract_at_chromosome_depth_may_be_a_somatic_break(tmp_path, n_rea
     for _ in range(n_reads):
         sc.read("I", "3p", "+", 0, 0, arm_bp=5000)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "PROVISIONAL" and row["patch_source"] == "." and "possible_somatic_break" in row["notes"]
+    assert claims(row) == (S, "undecided") and row["patch_source"] == "." and "possible_somatic_break" in row["notes"]
 
 
 def test_tract_cluster_below_the_somatic_read_count_needs_germline_depth(tmp_path):
@@ -343,7 +330,7 @@ def test_tract_cluster_below_the_somatic_read_count_needs_germline_depth(tmp_pat
     for i in range(14):
         sc.read("I", "3p", "+", 0, 100 + i)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "PROVISIONAL" and "possible_somatic_break" in row["notes"]
+    assert claims(row) == (S, "undecided") and "possible_somatic_break" in row["notes"]
 
 
 def test_repeat_at_the_site_is_not_read_as_germline_depth(tmp_path):
@@ -353,17 +340,17 @@ def test_repeat_at_the_site_is_not_read_as_germline_depth(tmp_path):
         sc.add_paf(f"rep{i}", 40000, 0, 40000, "+", "I", CHROM_LEN - 40000, CHROM_LEN, 0)
     for _ in range(3):
         sc.read("I", "3p", "+", 0, 60)
-    assert sc.run()[("I", "3p")]["call"] == "PROVISIONAL"
+    assert claims(sc.run()[("I", "3p")]) == (S, "undecided")
 
 
-def test_one_telomere_molecule_is_provisional_however_many_reads_pass_the_somatic_site(tmp_path):
+def test_one_telomere_molecule_is_not_enough_however_many_reads_pass_the_somatic_site(tmp_path):
     sc = Scenario(tmp_path)
     somatic(sc)
     sc.read("I", "3p", "+", 900, 40)
     for _ in range(4):
         sc.read("I", "3p", "+", 500, 0)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "PROVISIONAL" and "single_telomere_molecule" in row["notes"]
+    assert claims(row) == (U, "undecided") and "single_telomere_molecule" in row["notes"]
 
 
 def ont_run(sc, tmp_path, ont):
@@ -383,7 +370,7 @@ def test_patch_prefers_hifi_over_a_longer_ont_tract(tmp_path):
     hifi = {sc.read("I", "3p", "+", 0, 60 + i) for i in range(3)}
     arm = rnd(sc.rng, 10000)
     row = ont_run(sc, tmp_path, {"good": arm + MOTIF * 300, "miscalled": arm + "TTGGGC" * 300})
-    assert row["call"] == "CAP" and row["patch_source"].split(":")[1] in hifi
+    assert claims(row) == (S, S) and row["patch_source"].split(":")[1] in hifi
     # the miscalled tract is neither telomere nor sequence past the end
     assert set(row["cap_reads"].split(",")) == hifi | {"good"}
 
@@ -392,7 +379,7 @@ def test_miscalled_telomere_alone_is_not_evidence(tmp_path):
     sc = Scenario(tmp_path)
     sc.core_depth(20)
     row = ont_run(sc, tmp_path, {f"bad{i}": rnd(sc.rng, 10000) + "TTGGGC" * 300 for i in range(5)})
-    assert row["call"] == "OPEN" and row["patch_source"] == "."
+    assert claims(row) == ("absent", "undecided") and row["patch_source"] == "."
 
 
 def test_interstitial_tract_is_sequence_past_the_end_not_telomere(tmp_path):
@@ -403,17 +390,17 @@ def test_interstitial_tract_is_sequence_past_the_end_not_telomere(tmp_path):
         sc.reads[f"its{i}"] = seq
         sc.add_paf(f"its{i}", len(seq), 0, 5000, "+", "I", CHROM_LEN - 5000, CHROM_LEN, 60)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "OPEN" and row["cap_reads"] == "."
+    assert claims(row) == ("absent", "undecided") and row["cap_reads"] == "."
 
 
-def test_reads_continuing_past_a_unitig_tract_make_it_not_terminal(tmp_path):
+def test_reads_continuing_past_a_unitig_tract_contradict_the_end(tmp_path):
     sc = Scenario(tmp_path)
     for _ in range(3):
         sc.read("I", "3p", "+", 900, 0)
     seq = rnd(sc.rng, 3000) + MOTIF * 45
     paf = f"u\t{len(seq)}\t0\t3000\t+\tI\t{CHROM_LEN}\t{CHROM_LEN - 3000}\t{CHROM_LEN}\t3000\t3000\t60\ttp:A:P"
     row = sc.run(unitigs=({"u": seq}, [paf]))[("I", "3p")]
-    assert row["call"] == "OPEN" and "not_terminal" in row["notes"]
+    assert claims(row) == (U, "contradicted")
 
 
 def test_cap_without_somatic_cluster_counts_distinct_cap_molecules_as_crossing(tmp_path):
@@ -423,5 +410,102 @@ def test_cap_without_somatic_cluster_counts_distinct_cap_molecules_as_crossing(t
     sc.read("I", "3p", "-", 400, 36)
     sc.read("I", "3p", "+", 400, 37)
     row = sc.run()[("I", "3p")]
-    assert row["call"] == "CAP" and row["crossing_reads"] == "3" and row["expected_support"] == "."
+    assert claims(row) == (S, S) and row["crossing_reads"] == "3" and row["expected_support"] == "."
     assert "independent_cap_molecules" in row["notes"]
+
+
+def test_large_telomere_cluster_at_germline_depth_is_not_a_somatic_break(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.core_depth(60)
+    for i in range(16):  # well covered germline end: many reads, but far below chromosome depth
+        sc.read("I", "3p", "+", 400, 40 + i)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, S) and "somatic=no" in row["somatic_cluster"]
+
+
+# --- arm link
+
+def tile(sc, n=4, start=0, end=CHROM_LEN, size=12000, step=3000, name="t"):
+    """Collinear reads over [start, end)."""
+    for i, ts in enumerate(range(start, end - size + 1, step)):
+        for j in range(n):
+            sc.add_paf(f"{name}{i}_{j}", size, 0, size, "+", "I", ts, ts + size, 60)
+
+
+def telomere_end(sc, n=3, arm_bp=8000):
+    return [sc.read("I", "3p", "+", 400, 40 + i, arm_bp=arm_bp) for i in range(n)]
+
+
+def linked_arm(tmp_path):
+    """Core at full depth to 40 kb from each tip, a continuous low-depth path over the 3p arm, telomere at the tip."""
+    sc = Scenario(tmp_path)
+    tile(sc, n=10, start=40000, end=160000, name="core")  # 40x
+    tile(sc, start=140000)
+    telomere_end(sc)
+    return sc
+
+
+def test_reads_with_unique_sequence_on_both_sides_link_the_tip_to_the_core(tmp_path):
+    row = linked_arm(tmp_path).run()[("I", "3p")]
+    assert claims(row) == (S, S) and row["arm_link"] == "linked" and row["resolves_with"] == "."
+
+
+def test_real_telomere_behind_a_repeat_longer_than_the_reads_is_blocked(tmp_path):
+    sc = linked_arm(tmp_path)
+    seq, unit = sc.assembly["I"], rnd(sc.rng, 500)
+    sc.assembly["I"] = seq[:170000] + unit * 40 + seq[190000:]  # 20 kb array; reads still map across it end to end
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, S) and row["arm_link"] == "blocked" and row["resolves_with"] == "longer_reads"
+
+
+def test_uncovered_unique_sequence_is_too_few_not_blocked(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.core_depth(40)
+    tile(sc, start=182000)
+    telomere_end(sc)
+    row = sc.run()[("I", "3p")]
+    assert row["arm_link"] == "too_few" and row["resolves_with"] == "more_coverage"
+
+
+def test_reads_leaving_the_path_at_one_point_conflict(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.core_depth(40)
+    tile(sc, start=140000, end=176000)
+    tile(sc, start=176000, name="u")
+    telomere_end(sc)
+    for i in range(5):  # come from the core, stop at 176 kb, 4 kb of other sequence follows
+        sc.add_paf(f"leave{i}", 14000, 0, 10000, "+", "I", 166000, 176000, 60)
+    row = sc.run()[("I", "3p")]
+    assert row["arm_link"] == "conflicting" and row["resolves_with"] == "hi_c"
+
+
+def test_somatic_break_on_the_path_is_not_a_conflict(tmp_path):
+    sc = linked_arm(tmp_path)
+    for i in range(30):  # healed somatic ends at the core boundary
+        sc.reads[f"healed{i}"] = rnd(sc.rng, 8000) + MOTIF * 200
+        sc.add_paf(f"healed{i}", 9200, 0, 8000, "+", "I", 152000, 160000, 60)
+    for i in range(6):  # a few clips at the break that are not telomeric
+        sc.add_paf(f"clip{i}", 9000, 0, 8000, "+", "I", 152000, 160000, 60)
+    assert sc.run()[("I", "3p")]["arm_link"] == "linked"
+
+
+def test_telomere_molecules_that_align_better_elsewhere_conflict(tmp_path):
+    sc = Scenario(tmp_path, chroms=("I", "II"))
+    sc.core_depth(40)
+    tile(sc, start=140000)
+    for i in range(2):
+        sc.reads[f"m{i}"] = rnd(sc.rng, 3000 + 9000) + MOTIF * 40
+        sc.add_paf(f"m{i}", 12240, 0, 3000, "+", "I", CHROM_LEN - 3000, CHROM_LEN, 60)
+        sc.add_paf(f"m{i}", 12240, 3000, 12000, "+", "II", 150000, 159000, 60)
+    row = sc.run(chroms="I;II")[("I", "3p")]
+    assert claims(row) == (S, S) and row["arm_link"] == "conflicting"
+
+
+def test_link_works_on_the_5p_end(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.core_depth(40)
+    tile(sc, end=60000)
+    for i in range(3):
+        sc.read("I", "5p", "+-"[i % 2], 400, 40, arm_bp=8000)
+    row = sc.run()[("I", "5p")]
+    assert claims(row) == (S, S) and row["arm_link"] == "linked"

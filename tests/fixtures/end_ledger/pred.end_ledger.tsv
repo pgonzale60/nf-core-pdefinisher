@@ -1,8 +1,7 @@
-sample	chrom	end	call	rdna_gap	terminal_structure	notes
-S1	I	5p	CAP	no	linear	.
-S1	I	3p	CAP	no	linear	.
-S1	II	5p	CAP	no	linear	.
-S1	II	3p	CAP	no	linear	overcall
-S1	III	5p	PROVISIONAL	no	.	.
-S1	III	3p	OPEN	no	.	.
-S1	V	5p	CAP	no	linear	extra
+sample	chrom	end	telomere	germline_end	arm_link	notes
+S1	I	5p	supported	supported	linked	.
+S1	I	3p	supported	supported	blocked	.
+S1	II	5p	supported	undecided	linked	.
+S1	II	3p	supported	supported	linked	claim
+S1	III	5p	absent	undecided	too_few	.
+S1	V	5p	supported	supported	linked	unreviewed

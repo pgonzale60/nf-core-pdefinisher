@@ -23,7 +23,7 @@ process ENDLEDGER {
     def eff_telo     = meta.telomere_repeat ?: telomere_repeat
     def unitigs_arg  = unitigs && unitig_paf ? "--unitigs \"${unitigs}\" --unitig-paf \"${unitig_paf}\"" : ''
     """
-    # Tool: pde_end_ledger.py | Script-SHA: e73bdfd2a4034889
+    # Tool: pde_end_ledger.py | Script-SHA: 542c8a689067f885
     pde_end_ledger.py \\
         --sample "${prefix}" \\
         --assembly "${assembly}" \\
@@ -40,6 +40,6 @@ process ENDLEDGER {
     stub:
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    printf 'sample\\tchrom\\tend\\tcall\\trdna_gap\\tterminal_structure\\tcap_reads\\ttract_repeats\\tflank_anchor\\tsomatic_cluster\\tgraph_support\\tmethod\\tcommands\\tstatus\\tnotes\\tpatch_source\\tcrossing_reads\\ttract_ended_reads\\texpected_support\\n' > ${prefix}.end_ledger.tsv
+    printf 'sample\\tchrom\\tend\\ttelomere\\tgermline_end\\tarm_link\\tresolves_with\\tterminal_structure\\tcap_reads\\ttract_repeats\\tflank_anchor\\tsomatic_cluster\\tgraph_support\\tmethod\\tcommands\\tstatus\\tnotes\\tpatch_source\\tcrossing_reads\\ttract_ended_reads\\texpected_support\\n' > ${prefix}.end_ledger.tsv
     """
 }
