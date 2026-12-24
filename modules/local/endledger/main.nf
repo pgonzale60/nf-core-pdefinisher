@@ -5,7 +5,7 @@ process ENDLEDGER {
     container 'community.wave.seqera.io/library/samtools_minimap2_vsearch_python:1aa370c14225a820'
 
     input:
-    tuple val(meta), path(assembly), path(tract_reads), path(hifi_paf), path(ont_paf), path(unitigs), path(unitig_paf), path(port_evidence)
+    tuple val(meta), path(assembly), path(tract_reads), path(hifi_paf), path(unitigs), path(unitig_paf)
     path policy
     val telomere_repeat
 
@@ -21,11 +21,7 @@ process ENDLEDGER {
     // meta.chromosomes is the cohort run definition's chromosome set; empty means every assembly record.
     def chrom_arg    = meta['chromosomes'] ? "--chromosomes \"${meta['chromosomes']}\"" : ''
     def eff_telo     = meta.telomere_repeat ?: telomere_repeat
-    def reads_args   = tract_reads ? tract_reads.collect { f -> "--reads \"${f}\"" }.join(' ') : ''
-    def hifi_arg     = hifi_paf ? "--paf hifi=\"${hifi_paf}\"" : ''
-    def ont_arg      = ont_paf ? "--paf ont=\"${ont_paf}\"" : ''
     def unitigs_arg  = unitigs && unitig_paf ? "--unitigs \"${unitigs}\" --unitig-paf \"${unitig_paf}\"" : ''
-    def port_arg     = port_evidence ? "--port-evidence \"${port_evidence}\"" : ''
     """
     # Tool: pde_end_ledger.py | Script-SHA: a1997d50b9c84a8c
     pde_end_ledger.py \\
@@ -34,11 +30,9 @@ process ENDLEDGER {
         ${chrom_arg} \\
         --telomere-repeat "${eff_telo}" \\
         --policy "${policy}" \\
-        ${reads_args} \\
-        ${hifi_arg} \\
-        ${ont_arg} \\
+        --reads "${tract_reads}" \\
+        --paf hifi="${hifi_paf}" \\
         ${unitigs_arg} \\
-        ${port_arg} \\
         --commands "${task.process}:pde_end_ledger.py" \\
         --out "${prefix}.end_ledger.tsv"
     """

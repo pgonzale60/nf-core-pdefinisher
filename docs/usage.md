@@ -6,7 +6,7 @@
 
 ## Introduction
 
-`nf-core/pdefinisher` finishes chromosome ends of an existing assembly and reports programmed DNA elimination (PDE) evidence. It has two routes. The graph route (assembly plus Hifiasm GFA, with HiFi and optionally ONT reads) is the only route that delivers a FASTA; it builds a per-end evidence ledger and applies only ends the ledger proves, using verbatim read or unitig sequence. The BAM route (assembly plus aligned BAM) is evidence-only: it publishes GRS segmentation and terminal evidence under `bam_evidence/` and never edits a FASTA. See [output](output.md) and the [README](../README.md) for the decision ladder.
+`nf-core/pdefinisher` reports the evidence at every chromosome end of a curated assembly, together with programmed DNA elimination (PDE) evidence. It needs the assembly and HiFi reads aligned to it, and does not edit the assembly. See [output](output.md) and the [README](../README.md) for the per-end calls.
 
 ## Samplesheet input
 
@@ -16,29 +16,18 @@ Provide one row per sample in a CSV or TSV and pass it with `--input`.
 --input '[path to samplesheet file]'
 ```
 
-BAM-route row (evidence only):
-
 ```csv title="samplesheet.csv"
 sample,assembly,bam,bai,chromosomes,assembly_name
 oscheius_onirici,/path/to/assembly.fa.gz,/path/to/hifi.bam,/path/to/hifi.bam.bai,I;II;III;IV;V;X,nxOscOnir1.1
 ```
 
-Graph-route row (delivery):
-
-```csv title="samplesheet.csv"
-sample,assembly,gfa,hifi_reads,ont_reads,chromosomes
-DF5120,/path/to/assembly.fa.gz,/path/to/asm.p_utg.gfa.gz,/path/to/hifi.fastq.gz,/path/to/ont.fastq.gz,I;II;III;IV;V;X
-```
-
-| Column                                                                               | Description                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sample`, `assembly`                                                                 | Required. Sample name and the frozen assembly FASTA.                                                                                                                                                         |
-| `bam`, `bai`                                                                         | HiFi reads aligned to `assembly`. Without `gfa` this selects the evidence-only BAM route and needs `assembly_name`. With `gfa` it also supplies HiFi reads for the graph route.                              |
-| `gfa`                                                                                | Whole-genome primary Hifiasm GFA; selects the graph route. A graph row needs `end_archive`, `hifi_reads` or `bam`, and chromosome names.                                                                     |
-| `end_archive`, `raw_gfa`, `tiara`, `barrnap`, `ont_paf`, `raw_ont_paf`               | Optional precomputed graph inputs; each is built by the workflow when absent.                                                                                                                                |
-| `hifi_reads`, `ont_reads`                                                            | Reads for the per-end ledger and for sequence lookup. A graph row with none of `hifi_reads`, `bam` or `ont_reads` gets no ledger, so `--auto_approve` applies nothing.                                       |
-| `graph_recipe`, `graph_approvals`                                                    | A reviewed recipe and per-end closure approvals to replay. `graph_approvals` needs `graph_recipe`. The pipeline's own end ledger is the only source of automatic end edits; a samplesheet cannot supply one. |
-| `chromosomes`, `telomere_repeat`, `species`, `tolid`, `assembly_name`, `specimen_id` | Optional metadata. `chromosomes` is required for graph rows unless `--chromosomes` is set.                                                                                                                   |
+| Column                                               | Description                                                                                            |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `sample`, `assembly`                                 | Required. Sample name and the assembly FASTA.                                                          |
+| `bam`, `bai`                                         | `bam` is required: HiFi reads aligned to `assembly`. The index defaults to `<bam>.bai` or `<bam>.csi`. |
+| `assembly_name`                                      | Required. Prefix of the `bam_evidence/` files.                                                         |
+| `chromosomes`                                        | Nuclear chromosome names, separated by `;`. Without it, every assembly record gets ledger rows.        |
+| `telomere_repeat`, `species`, `tolid`, `specimen_id` | Optional metadata.                                                                                     |
 
 An [example samplesheet](../assets/samplesheet.csv) has been provided with the pipeline.
 

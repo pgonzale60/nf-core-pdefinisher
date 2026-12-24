@@ -1,8 +1,0 @@
-{
-    "_comment": "Decision-ladder thresholds for --auto_approve. An end edit is applied only for a ledger CAP row whose tract has at least min_tract_repeats repeats, with at least min_reads_beyond_somatic molecules beyond any somatic cluster (exactly one is PROVISIONAL) and whose cited read/unitig slice carries min_flank_bp of the chromosome's own tip. min_mapq and somatic_cluster_min_reads are the ladder's anchoring and somatic-cluster thresholds for the evidence stages. Everything else goes to recipe_proposals.json.",
-    "min_tract_repeats": 30,
-    "min_flank_bp": 1000,
-    "min_mapq": 20,
-    "somatic_cluster_min_reads": 15,
-    "min_reads_beyond_somatic": 2
-}

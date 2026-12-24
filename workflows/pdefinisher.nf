@@ -4,11 +4,7 @@
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 include { PDE_RECONNAISSANCE     } from '../subworkflows/local/pde_reconnaissance/main'
-include { GRAPH_PREREQUISITES    } from '../subworkflows/local/graph_prerequisites/main'
-include { GRAPH_ONT_ALIGNMENT    } from '../subworkflows/local/graph_ont_alignment/main'
-include { GRAPH_END_LEDGER       } from '../subworkflows/local/graph_end_ledger/main'
-include { GFAPDEFINISHER         } from '../modules/local/gfapdefinisher/main'
-include { CURATIONSUMMARY        } from '../modules/local/curationsummary/main'
+include { END_LEDGER             } from '../subworkflows/local/end_ledger/main'
 include { MULTIQC                } from '../modules/nf-core/multiqc/main'
 include { paramsSummaryMultiqc   } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
@@ -34,68 +30,11 @@ workflow PDEFINISHER {
     def ch_versions      = channel.empty()
     def ch_multiqc_files = channel.empty()
 
-    def samples = ch_samplesheet.branch { meta, _assembly, _bam, _bai ->
-        graph: meta.graph_inputs
-        aligned: true
-    }
-    def graph_samples = samples.graph.map { meta, assembly, bam, _bai ->
-        def inputs = meta.graph_inputs
-        def delivery_meta = meta.findAll { key, _value -> key != 'graph_inputs' }
-        tuple(delivery_meta, assembly, file(inputs.gfa, checkIfExists: true), inputs, bam)
-    }
-
-    def end_clusters_config = file(params.telomere_end_clusters_config, checkIfExists: true)
-    def cluster_script      = file("${projectDir}/scripts/telomere_end_clusters.py", checkIfExists: true)
-
-    GRAPH_PREREQUISITES(
-        graph_samples,
-        end_clusters_config,
-        cluster_script
-    )
-
-    // Whole-genome ONT alignment runs in dedicated multi-CPU tasks; GFAPDEFINISHER only reads PAFs.
-    GRAPH_ONT_ALIGNMENT(graph_samples)
-
-    // Per-end evidence ledger against the frozen assembly. It is the only source of automatic end edits.
-    GRAPH_END_LEDGER(
-        graph_samples,
-        GRAPH_PREREQUISITES.out.fished_reads,
-        GRAPH_PREREQUISITES.out.unitigs,
-        end_clusters_config,
-        file("${projectDir}/assets/end_ledger_policy.json", checkIfExists: true),
-        params.telomere_repeat ?: 'TTAGGC'
-    )
-
-    def graph_input = graph_samples
-        .map { delivery_meta, assembly, gfa, inputs, _bam ->
-            def raw_gfa = inputs.raw_gfa ? file(inputs.raw_gfa, checkIfExists: true) : []
-            def trailing_paths = ['ont_reads', 'hifi_reads', 'graph_recipe', 'graph_approvals']
-                .collect { key -> inputs[key] ? file(inputs[key], checkIfExists: true) : [] }
-            tuple(delivery_meta.id, delivery_meta, assembly, gfa, raw_gfa, trailing_paths)
-        }
-        .join(GRAPH_PREREQUISITES.out.resolved, by: 0, failOnMismatch: true, failOnDuplicate: true)
-        .join(GRAPH_ONT_ALIGNMENT.out.pafs, by: 0, failOnMismatch: true, failOnDuplicate: true)
-        .join(GRAPH_END_LEDGER.out.ledger.map { meta, ledger -> tuple(meta.id, ledger) }, by: 0, remainder: true)
-        .map { id, delivery_meta, assembly, gfa, raw_gfa, trailing_paths, end_archive, tiara, barrnap, ont_paf, raw_ont_paf, ledger ->
-            tuple(id, [delivery_meta, assembly, gfa, end_archive, raw_gfa, tiara, barrnap, ont_paf, raw_ont_paf] + trailing_paths + [ledger ?: []])
-        }
-
-    def aligned_samples = ch_samplesheet
-        .filter { _meta, _assembly, bam, _bai -> bam }
-        .map { meta, assembly, bam, bai ->
-            // A curation approval changes delivery only. Reuse the upstream BAM resolver tasks on resume.
-            def graph_inputs = meta.graph_inputs
-            def approval_keys = ['graph_approvals']
-            def evidence_meta = graph_inputs?.keySet()?.any { key -> key in approval_keys }
-                ? meta + [graph_inputs: graph_inputs.findAll { key, _path -> !(key in approval_keys) }]
-                : meta
-            tuple(evidence_meta, assembly, bam, bai)
-        }
-    ch_assembly = aligned_samples.map { meta, assembly, _bam, _bai -> tuple(meta, assembly) }
-    ch_bam      = aligned_samples.map { meta, _assembly, bam, bai  -> tuple(meta, bam, bai) }
+    ch_assembly = ch_samplesheet.map { meta, assembly, _bam, _bai -> tuple(meta, assembly) }
+    ch_bam      = ch_samplesheet.map { meta, _assembly, bam, bai  -> tuple(meta, bam, bai) }
 
     //
-    // SUBWORKFLOW: BAM-route evidence (GRS segmentation, softclips, telomeric junctions). No FASTA is edited.
+    // SUBWORKFLOW: assembly-wide evidence (GRS segmentation, softclips, telomeric junctions). No FASTA is edited.
     //
     def val_telomere_repeat = params.telomere_repeat ?: 'TTAGGC'
     def val_chromosomes     = params.chromosomes ?: ''
@@ -123,31 +62,16 @@ workflow PDEFINISHER {
             PDE_RECONNAISSANCE.out.telo_junction_tsv
         )
 
-    GFAPDEFINISHER(
-        graph_input.map { _id, inputs -> inputs },
-        file("${projectDir}/scripts/gfapdefinisher_handoff.py", checkIfExists: true),
-        file("${projectDir}/scripts/package_reviewed_assembly.py", checkIfExists: true),
-        file("${projectDir}/scripts/curation_edit_plan.py", checkIfExists: true),
-        file("${projectDir}/scripts/final_assessment.py", checkIfExists: true),
-        file("${projectDir}/scripts/auto_approve.py", checkIfExists: true),
-        file(params.auto_approve_policy, checkIfExists: true),
-        params.gfapdefinisher,
-        params.auto_approve,
-    )
-
     //
-    // MODULE: Cohort-level Curation Summary across the graph-route assessments
+    // SUBWORKFLOW: Per-end evidence ledger against the input assembly
     //
-    ch_summary_input = GFAPDEFINISHER.out.assessment
-        .map { _meta, f -> f }
-        .toList()
-        .filter { assessments -> assessments }
-        .map { assessments -> tuple([ id: 'cohort' ], assessments) }
-
-    CURATIONSUMMARY (
-        ch_summary_input
+    END_LEDGER (
+        ch_assembly,
+        ch_bam,
+        PDE_RECONNAISSANCE.out.telomeric_reads,
+        file("${projectDir}/assets/end_ledger_policy.json", checkIfExists: true),
+        val_telomere_repeat
     )
-    ch_versions = ch_versions.mix(CURATIONSUMMARY.out.versions_summary)
 
     //
     // Collate and save software versions
@@ -192,9 +116,7 @@ workflow PDEFINISHER {
     def ch_methods_description = channel.value(methodsDescriptionText(ch_multiqc_custom_methods_description))
     ch_multiqc_files = ch_multiqc_files.mix(ch_methods_description.collectFile(name: 'methods_description_mqc.yaml', sort: true))
     MULTIQC(
-        ch_multiqc_files.flatten().collect().map { files -> [files] }
-            .combine(samples.aligned.map { _meta, _assembly, _bam, _bai -> true }.first())
-            .map { files, _run_legacy_report ->
+        ch_multiqc_files.flatten().collect().map { files ->
             [
                 [id: 'pdefinisher'],
                 files,
@@ -209,16 +131,8 @@ workflow PDEFINISHER {
     )
 
     emit:
-    curated_fasta              = GFAPDEFINISHER.out.curated_fasta
-    curated_agp                = GFAPDEFINISHER.out.curated_agp
-    components_fasta           = GFAPDEFINISHER.out.components_fasta
-    mitochondrial_fasta        = GFAPDEFINISHER.out.mitochondrial_fasta
-    graph_evidence             = GFAPDEFINISHER.out.evidence
-    end_ledger                 = GRAPH_END_LEDGER.out.ledger
+    end_ledger                 = END_LEDGER.out.ledger
     bam_evidence               = ch_bam_evidence
-    summary_md                 = CURATIONSUMMARY.out.summary_md
-    summary_tsv                = CURATIONSUMMARY.out.summary_tsv
-    summary_json               = CURATIONSUMMARY.out.summary_json
     multiqc_report             = MULTIQC.out.report.map { _meta, report -> [report] }.toList()
     versions                   = ch_collated_versions
 }

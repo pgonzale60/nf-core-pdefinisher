@@ -1,2 +1,2 @@
-sample,assembly,bam,bai,chromosomes,telomere_repeat
-nxOscSper1_DF5120,/path/to/nxOscSper1.draft.fa.gz,/path/to/nxOscSper1.hifi.bam,/path/to/nxOscSper1.hifi.bam.bai,I;II;III;IV;V;X,TTAGGC
+sample,assembly,bam,bai,chromosomes,telomere_repeat,assembly_name
+nxOscSper1_DF5120,/path/to/nxOscSper1.draft.fa.gz,/path/to/nxOscSper1.hifi.bam,/path/to/nxOscSper1.hifi.bam.bai,I;II;III;IV;V;X,TTAGGC,nxOscSper1.1
