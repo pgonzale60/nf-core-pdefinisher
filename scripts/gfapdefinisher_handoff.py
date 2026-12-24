@@ -16,7 +16,6 @@ from pathlib import Path
 import auto_approve
 from package_reviewed_assembly import append_layout_slice, package, read_fasta, reference_layout, reverse_complement, sha256
 from curation_edit_plan import decide
-from gap_edit_proposals import propose_gap_edits
 from final_assessment import assess_final_assembly, end_tsv_lines, read_agp
 
 
@@ -568,7 +567,7 @@ def run_finishing(args, out):
                        hifi_reads=args.hifi_reads, out=reviewed)
             trace_recipe(recipe, reviewed, sources, dict(sources, finish_agp=finish_agp), plan, finish_agp)
         edit_plan_path = evidence / "curation_edit_plan.json"
-        base = decide(args.curated, rows(graph_proposals_path), args.bam_evidence, reviewed, recipe, edit_plan_path,
+        base = decide(args.curated, rows(graph_proposals_path), reviewed, recipe, edit_plan_path,
                       nuclear_chromosomes=chromosomes, closure_approvals=closure_path,
                       graph_sha256=sha256(args.gfa), closure_layout=plan, typed_ends=typed_ends)
         edit_plan = json.loads(edit_plan_path.read_text())
@@ -598,9 +597,8 @@ def run_finishing(args, out):
                 layout["sources"].update({label: sha256(sources[label]) for label in {e["source"] for e in end_edits}})
                 plan = work / "end_edited_assembly_plan.json"
                 plan.write_text(json.dumps(layout, indent=2) + "\n")
-            gap_proposals = propose_gap_edits(args.curated, args.bam_evidence, policy["gap_edits"]) if args.bam_evidence else []
             (evidence / "recipe_proposals.json").write_text(json.dumps(
-                auto_approve.proposals_document(args.end_ledger, end_proposals, gap_proposals), indent=2) + "\n")
+                auto_approve.proposals_document(args.end_ledger, end_proposals), indent=2) + "\n")
         # Final guard: every delivered base is a recorded source slice or a declared N gap.
         if plan:
             verify_verbatim(assembly, json.loads(plan.read_text()), load_plan_sources(
@@ -622,13 +620,7 @@ def run_finishing(args, out):
             outcomes = edit_plan["graph_closure_approvals"]
             auto.update(closures_accepted=sum(row["status"] == "accepted" for row in outcomes),
                         closures_withheld=sum(row["status"] != "accepted" for row in outcomes),
-                        end_edits_applied=len(end_edits), end_edits_proposed=len(end_proposals),
-                        gap_edits_proposed=sum(row["status"] == "proposed" for row in gap_proposals))
-        if args.bam_evidence:
-            read_evidence = evidence / "bam_resolvers"
-            read_evidence.mkdir()
-            for artifact in args.bam_evidence:
-                shutil.copyfile(artifact, read_evidence / artifact.name)
+                        end_edits_applied=len(end_edits), end_edits_proposed=len(end_proposals))
         # Discovery mode has nothing approved to deliver: review the reference ends, publish evidence only.
         mode = delivery_mode(args)
         delivery = work / "assembly" if mode == "discovery" else out / "assembly"
@@ -656,7 +648,6 @@ def run_finishing(args, out):
             "native_phase_evidence": native_phase,
             "sha256": {key: sha256(path) for key, path in inputs.items() if path is not None},
             "end_archive_sha256": {name: sha256(args.end_archive / name) for name in ARCHIVE_FILES},
-            "bam_evidence_sha256": {path.name: sha256(path) for path in sorted(args.bam_evidence)},
         }, indent=2) + "\n")
 
 
@@ -681,7 +672,6 @@ def main():
     parser.add_argument("--telomere", default="TTAGGC")
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--gfapdefinisher", default="gfapdefinisher")
-    parser.add_argument("--bam-evidence", type=Path, nargs="+", default=[])
     parser.add_argument("--end-ledger", type=Path, help="Per-end ledger TSV; --auto-approve applies only its ladder CAP rows")
     parser.add_argument("--graph-approvals", type=Path)
     parser.add_argument("--auto-approve", action="store_true",

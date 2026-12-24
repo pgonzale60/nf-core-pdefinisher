@@ -2,7 +2,7 @@
 
 The only sequence auto mode may add to a chromosome is a slice of one named read or unitig that the ledger
 (`<sample>.end_ledger.tsv`) cites as `patch_source` for a CAP row. Everything else, every end the ladder does not
-call CAP and every gap edit, is written to recipe_proposals.json for owner review and applied only through a
+call CAP, is written to recipe_proposals.json for owner review and applied only through a
 reviewed recipe. Without a ledger nothing is applied.
 
 patch_source is `<read|unitig|frozen>:<record_id>:<start>-<end>:<+|->`: the zero-based half-open slice of the record,
@@ -18,7 +18,7 @@ from package_reviewed_assembly import append_layout_slice, reverse_complement, s
 GENERATED_BY = "auto_approve"
 # Each source type may live in one of several inputs; a record ID must be found in exactly one of them.
 SOURCE_LABELS = {"read": ("hifi", "ont"), "unitig": ("primary", "raw")}
-REQUIRED_POLICY = ("min_tract_repeats", "min_flank_bp", "min_reads_beyond_somatic", "gap_edits")
+REQUIRED_POLICY = ("min_tract_repeats", "min_flank_bp", "min_reads_beyond_somatic")
 
 
 def load_policy(path):
@@ -190,6 +190,6 @@ def apply_end_edits(rows, records, layout, fetch, motif, policy):
     return applied, proposals, decisions
 
 
-def proposals_document(ledger, end_proposals, gap_proposals):
+def proposals_document(ledger, end_proposals):
     return {"version": 1, "generated_by": GENERATED_BY, "ledger_sha256": sha256(ledger) if ledger else None,
-            "end_edits": end_proposals, "gap_edits": gap_proposals}
+            "end_edits": end_proposals}

@@ -6,49 +6,39 @@
 
 ## Introduction
 
-<!-- TODO nf-core: Add documentation about anything specific to running your pipeline. For general topics, please point to (and add to) the main nf-core website. -->
+`nf-core/pdefinisher` finishes chromosome ends of an existing assembly and reports programmed DNA elimination (PDE) evidence. It has two routes. The graph route (assembly plus Hifiasm GFA, with HiFi and optionally ONT reads) is the only route that delivers a FASTA; it builds a per-end evidence ledger and applies only ends the ledger proves, using verbatim read or unitig sequence. The BAM route (assembly plus aligned BAM) is evidence-only: it publishes GRS segmentation and terminal evidence under `bam_evidence/` and never edits a FASTA. See [output](output.md) and the [README](../README.md) for the decision ladder.
 
 ## Samplesheet input
 
-You will need to create a samplesheet with information about the samples you would like to analyse before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row as shown in the examples below.
+Provide one row per sample in a CSV or TSV and pass it with `--input`.
 
 ```bash
 --input '[path to samplesheet file]'
 ```
 
-### Multiple runs of the same sample
-
-The `sample` identifiers have to be the same when you have re-sequenced the same sample more than once e.g. to increase sequencing depth. The pipeline will concatenate the raw reads before performing any downstream analysis. Below is an example for the same sample sequenced across 3 lanes:
+BAM-route row (evidence only):
 
 ```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L003_R1_001.fastq.gz,AEG588A1_S1_L003_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L004_R1_001.fastq.gz,AEG588A1_S1_L004_R2_001.fastq.gz
+sample,assembly,bam,bai,chromosomes,assembly_name
+oscheius_onirici,/path/to/assembly.fa.gz,/path/to/hifi.bam,/path/to/hifi.bam.bai,I;II;III;IV;V;X,nxOscOnir1.1
 ```
 
-### Full samplesheet
-
-The pipeline will auto-detect whether a sample is single- or paired-end using the information provided in the samplesheet. The samplesheet can have as many columns as you desire, however, there is a strict requirement for the first 3 columns to match those defined in the table below.
-
-A final samplesheet file consisting of both single- and paired-end data may look something like the one below. This is for 6 samples, where `TREATMENT_REP3` has been sequenced twice.
+Graph-route row (delivery):
 
 ```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP2,AEG588A2_S2_L002_R1_001.fastq.gz,AEG588A2_S2_L002_R2_001.fastq.gz
-CONTROL_REP3,AEG588A3_S3_L002_R1_001.fastq.gz,AEG588A3_S3_L002_R2_001.fastq.gz
-TREATMENT_REP1,AEG588A4_S4_L003_R1_001.fastq.gz,
-TREATMENT_REP2,AEG588A5_S5_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L004_R1_001.fastq.gz,
+sample,assembly,gfa,hifi_reads,ont_reads,chromosomes
+DF5120,/path/to/assembly.fa.gz,/path/to/asm.p_utg.gfa.gz,/path/to/hifi.fastq.gz,/path/to/ont.fastq.gz,I;II;III;IV;V;X
 ```
 
-| Column    | Description                                                                                                                                                                            |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sample`  | Custom sample name. This entry will be identical for multiple sequencing libraries/runs from the same sample. Spaces in sample names are automatically converted to underscores (`_`). |
-| `fastq_1` | Full path to FastQ file for Illumina short reads 1. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
-| `fastq_2` | Full path to FastQ file for Illumina short reads 2. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
+| Column                                                                               | Description                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sample`, `assembly`                                                                 | Required. Sample name and the frozen assembly FASTA.                                                                                                                                                         |
+| `bam`, `bai`                                                                         | HiFi reads aligned to `assembly`. Without `gfa` this selects the evidence-only BAM route and needs `assembly_name`. With `gfa` it also supplies HiFi reads for the graph route.                              |
+| `gfa`                                                                                | Whole-genome primary Hifiasm GFA; selects the graph route. A graph row needs `end_archive`, `hifi_reads` or `bam`, and chromosome names.                                                                     |
+| `end_archive`, `raw_gfa`, `tiara`, `barrnap`, `ont_paf`, `raw_ont_paf`               | Optional precomputed graph inputs; each is built by the workflow when absent.                                                                                                                                |
+| `hifi_reads`, `ont_reads`                                                            | Reads for the per-end ledger and for sequence lookup. A graph row with none of `hifi_reads`, `bam` or `ont_reads` gets no ledger, so `--auto_approve` applies nothing.                                       |
+| `graph_recipe`, `graph_approvals`                                                    | A reviewed recipe and per-end closure approvals to replay. `graph_approvals` needs `graph_recipe`. The pipeline's own end ledger is the only source of automatic end edits; a samplesheet cannot supply one. |
+| `chromosomes`, `telomere_repeat`, `species`, `tolid`, `assembly_name`, `specimen_id` | Optional metadata. `chromosomes` is required for graph rows unless `--chromosomes` is set.                                                                                                                   |
 
 An [example samplesheet](../assets/samplesheet.csv) has been provided with the pipeline.
 
@@ -57,7 +47,7 @@ An [example samplesheet](../assets/samplesheet.csv) has been provided with the p
 The typical command for running the pipeline is as follows:
 
 ```bash
-nextflow run nf-core/pdefinisher --input ./samplesheet.csv --outdir ./results --genome GRCh37 -profile docker
+nextflow run nf-core/pdefinisher --input ./samplesheet.csv --outdir ./results -profile docker
 ```
 
 This will launch the pipeline with the `docker` configuration profile. See below for more information about profiles.
@@ -89,7 +79,6 @@ with:
 ```yaml title="params.yaml"
 input: './samplesheet.csv'
 outdir: './results/'
-genome: 'GRCh37'
 <...>
 ```
 

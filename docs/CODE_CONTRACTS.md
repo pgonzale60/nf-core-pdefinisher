@@ -18,7 +18,7 @@
   - `PIPELINE_COMPLETION` from `./subworkflows/local/utils_nfcore_pdefinisher_pipeline`
 - **Workflow `NFCORE_PDEFINISHER`:**
   - `take:` `samplesheet`
-  - `emit:` `curated_fasta`, `curated_agp`, `components_fasta`, `mitochondrial_fasta`, `graph_evidence`, `bam_evidence`, `summary_md`, `summary_tsv`, `summary_json`, `multiqc_report`, `versions`
+  - `emit:` `curated_fasta`, `curated_agp`, `components_fasta`, `mitochondrial_fasta`, `graph_evidence`, `end_ledger`, `bam_evidence`, `summary_md`, `summary_tsv`, `summary_json`, `multiqc_report`, `versions`
 - **Workflow `<entry>`:**
   - `take:` *(none)*
   - `emit:` *(none)*
@@ -28,6 +28,7 @@
   - `PDE_RECONNAISSANCE` from `../subworkflows/local/pde_reconnaissance/main`
   - `GRAPH_PREREQUISITES` from `../subworkflows/local/graph_prerequisites/main`
   - `GRAPH_ONT_ALIGNMENT` from `../subworkflows/local/graph_ont_alignment/main`
+  - `GRAPH_END_LEDGER` from `../subworkflows/local/graph_end_ledger/main`
   - `GFAPDEFINISHER` from `../modules/local/gfapdefinisher/main`
   - `CURATIONSUMMARY` from `../modules/local/curationsummary/main`
   - `MULTIQC` from `../modules/nf-core/multiqc/main`
@@ -39,6 +40,19 @@
   - `emit:` *(none)*
 
 ### 1.2 Local Subworkflows (`subworkflows/local/*/main.nf`)
+
+#### `subworkflows/local/graph_end_ledger/main.nf`
+- **Includes:**
+  - `FISHTELOMERICREADS as FISHTELOMERICREADS_HIFI` from `../../../modules/local/fishtelomericreads/main`
+  - `FISHTELOMERICREADS as FISHTELOMERICREADS_ONT` from `../../../modules/local/fishtelomericreads/main`
+  - `GFATOFASTA as GFATOFASTA_LEDGER` from `../../../modules/local/gfatofasta/main`
+  - `MINIMAP2_ALIGN as MINIMAP2_LEDGER_HIFI` from `../../../modules/local/minimap2/align/main`
+  - `MINIMAP2_ALIGN as MINIMAP2_LEDGER_ONT` from `../../../modules/local/minimap2/align/main`
+  - `MINIMAP2_ALIGN as MINIMAP2_LEDGER_UNITIGS` from `../../../modules/local/minimap2/align/main`
+  - `ENDLEDGER` from `../../../modules/local/endledger/main`
+- **Workflow `GRAPH_END_LEDGER`:**
+  - `take:` *(none)*
+  - `emit:` *(none)*
 
 #### `subworkflows/local/graph_ont_alignment/main.nf`
 - **Includes:**
@@ -101,12 +115,12 @@
 | Process | File | Inputs (`input:`) | Outputs (`output:`) |
 | :--- | :--- | :--- | :--- |
 | `BARRNAP` | `modules/local/barrnap/main.nf` | `tuple val(meta), path(fasta), val(dbname)` | `tuple val(meta), path("*.gff"), emit: gff`<br>`tuple val("${task.process}"), val('barrnap'), val('0.9'), emit: versions_barrnap, topic: versions` |
-| `CURATIONSUMMARY` | `modules/local/curationsummary/main.nf` | `tuple val(meta), path(scorecards), path(assessments), path(validations)` | `tuple val(meta), path("*.curation_summary.md"), emit: summary_md`<br>`tuple val(meta), path("*.curation_summary.tsv"), emit: summary_tsv`<br>`tuple val(meta), path("*.curation_summary.json"), emit: summary_json`<br>`tuple val("${task.process}"), val('python'), val('3.10.4'), emit: versions_summary, topic: versions` |
+| `CURATIONSUMMARY` | `modules/local/curationsummary/main.nf` | `tuple val(meta), path(assessments)` | `tuple val(meta), path("*.curation_summary.md"), emit: summary_md`<br>`tuple val(meta), path("*.curation_summary.tsv"), emit: summary_tsv`<br>`tuple val(meta), path("*.curation_summary.json"), emit: summary_json`<br>`tuple val("${task.process}"), val('python'), val('3.10.4'), emit: versions_summary, topic: versions` |
 | `DELFIES` | `modules/local/delfies/main.nf` | `tuple val(meta), path(assembly), path(bam), path(bai)` | `tuple val(meta), path("*.breakpoint_locations.bed") , emit: bed`<br>`tuple val(meta), path("*.breakpoint_sequences.fasta"), emit: fasta, optional: true`<br>`tuple val(meta), path("*.breakpoint_foci__S2G.tsv"), emit: foci_s2g`<br>`tuple val("${task.process}"), val('delfies'), eval("delfies --version \| sed 's/delfies, version //'"), topic: versions, emit: versions_delfies` |
 | `ENDLEDGER` | `modules/local/endledger/main.nf` | `tuple val(meta), path(assembly), path(tract_reads), path(hifi_paf), path(ont_paf), path(unitigs), path(unitig_paf), path(port_evidence)`<br>`path policy`<br>`val telomere_repeat` | `tuple val(meta), path("${prefix}.end_ledger.tsv"), emit: ledger`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python` |
 | `EXTRACTTELOMERICREADS` | `modules/local/extracttelomericreads/main.nf` | `tuple val(meta), path(bam), path(bai)`<br>`val telomere_repeat` | `tuple val(meta), path("*.telomeric_reads.fastq.gz"), emit: reads`<br>`tuple val("${task.process}"), val('samtools'), eval("samtools --version \| head -n 1 \| sed 's/samtools //'"), topic: versions, emit: versions_samtools`<br>`tuple val("${task.process}"), val('bbmap'), eval('bbversion.sh'), topic: versions, emit: versions_bbmap` |
 | `FISHTELOMERICREADS` | `modules/local/fishtelomericreads/main.nf` | `tuple val(meta), path(reads), val(telomere_repeat)`<br>`val seed_copies`<br>`val max_k`<br>`val hdist`<br>`val bam_exclude_flags` | `tuple val(meta), path("${prefix}.broad_telomeric_reads.fasta.gz"), emit: reads`<br>`tuple val(meta), path("${prefix}.input_headers.sam"), emit: headers`<br>`tuple val(meta), path("${prefix}.fishing.log"), emit: log`<br>`tuple val("${task.process}"), val('samtools'), eval("samtools --version \| head -n 1 \| sed 's/samtools //'"), topic: versions, emit: versions_samtools`<br>`tuple val("${task.process}"), val('bbmap'), eval("bbduk.sh --version 2>&1 \| head -n 1 \| sed 's/BBMap version //'"), topic: versions, emit: versions_bbmap` |
-| `GFAPDEFINISHER` | `modules/local/gfapdefinisher/main.nf` | `tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),`<br>`path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(raw_ont_paf, stageAs: 'raw_ont_alignment.paf'),`<br>`path(ont_reads), path(hifi_reads), path(recipe),`<br>`path(graph_approvals), path(end_ledger), path(bam_evidence)`<br>`path handoff_script`<br>`path package_script`<br>`path edit_plan_script`<br>`path gap_edit_proposal_script`<br>`path assessment_lib`<br>`path auto_approve_script`<br>`path auto_approve_policy`<br>`val executable`<br>`val auto_approve` | `tuple val(meta), path("${meta.id}.curated.fasta*"), optional: true, emit: curated_fasta`<br>`tuple val(meta), path("${meta.id}.curated.agp"), optional: true, emit: curated_agp`<br>`tuple val(meta), path("${meta.id}.components.fasta"), optional: true, emit: components_fasta`<br>`tuple val(meta), path("${meta.id}.mitochondrial.fasta"), optional: true, emit: mitochondrial_fasta`<br>`tuple val(meta), path('graph_evidence'), emit: evidence`<br>`tuple val(meta), path("${meta.id}.final_assembly_assessment.json"), optional: true, emit: assessment` |
+| `GFAPDEFINISHER` | `modules/local/gfapdefinisher/main.nf` | `tuple val(meta), path(assembly), path(gfa), path(end_archive, stageAs: 'end_archive'),`<br>`path(raw_gfa), path(tiara), path(barrnap), path(ont_paf), path(raw_ont_paf, stageAs: 'raw_ont_alignment.paf'),`<br>`path(ont_reads), path(hifi_reads), path(recipe),`<br>`path(graph_approvals), path(end_ledger)`<br>`path handoff_script`<br>`path package_script`<br>`path edit_plan_script`<br>`path assessment_lib`<br>`path auto_approve_script`<br>`path auto_approve_policy`<br>`val executable`<br>`val auto_approve` | `tuple val(meta), path("${meta.id}.curated.fasta*"), optional: true, emit: curated_fasta`<br>`tuple val(meta), path("${meta.id}.curated.agp"), optional: true, emit: curated_agp`<br>`tuple val(meta), path("${meta.id}.components.fasta"), optional: true, emit: components_fasta`<br>`tuple val(meta), path("${meta.id}.mitochondrial.fasta"), optional: true, emit: mitochondrial_fasta`<br>`tuple val(meta), path('graph_evidence'), emit: evidence`<br>`tuple val(meta), path("${meta.id}.final_assembly_assessment.json"), optional: true, emit: assessment` |
 | `GFASTATSGAPS` | `modules/local/gfastatsgaps/main.nf` | `tuple val(meta), path(assembly)` | `tuple val(meta), path("*.gaps.bed"), emit: gaps_bed`<br>`tuple val("${task.process}"), val('gfastats'), eval("gfastats --version 2>&1 \| sed '1!d;s/.* //'"), topic: versions, emit: versions_gfastats` |
 | `GFATOFASTA` | `modules/local/gfatofasta/main.nf` | `tuple val(meta), path(gfa)` | `tuple val(meta), path("${prefix}.unitigs.fasta"), emit: fasta`<br>`tuple val("${task.process}"), val('python'), eval("python3 --version \| sed 's/Python //'"), topic: versions, emit: versions_python` |
 | `IDENTIFYPUTATIVEGRS` | `modules/local/identifyputativegrs/main.nf` | `tuple val(meta), path(assembly)`<br>`tuple val(meta2), path(breakpoint_foci)`<br>`tuple val(meta3), path(regions_bed)`<br>`tuple val(meta4), path(red_bed)`<br>`val chromosomes` | `tuple val(meta), path("*.first_pass_segments.bed") , emit: bed`<br>`tuple val(meta), path("*.grs_summary.tsv") , emit: summary`<br>`tuple val(meta), path("*.core_coverage.tsv") , emit: core_coverage_tsv`<br>`tuple val(meta), path("*.core_coverage.txt") , emit: core_coverage`<br>`tuple val(meta), path("*.delfies_breakpoints.tsv") , emit: breakpoints_tsv`<br>`tuple val("${task.process}"), val('python'), val('3.10'), emit: versions_identifyputativegrs, topic: versions` |
@@ -126,78 +140,64 @@
 
 ## 2. Python Module AST Symbol Table
 
-### `modules/local/curationevaluator/resources/usr/lib/final_assessment.py`
-
-| Symbol | Kind | Lines | Signature | Summary |
-| :--- | :--- | :--- | :--- | :--- |
-| `terminal_repeats` | `function` | `L30-L50` | `def terminal_repeats(sequence, motif, side, max_tip_gap=25)` | Count canonical telomere repeat bp in the terminal tract, bridging small indels/variants. |
-| `end_tract_bp` | `function` | `L53-L56` | `def end_tract_bp(sequence, motif, side)` | Oriented terminal tract for a forward-strand motif: the 5' end carries its reverse complement. |
-| `read_agp` | `function` | `L59-L74` | `def read_agp(path)` | Return {object: [row, ...]} in file order. Rows are 1-based inclusive as written in the AGP. |
-| `partition_records` | `function` | `L77-L82` | `def partition_records(names, chromosomes)` | Split FASTA record IDs into nuclear chromosomes, mitochondrial records and unplaced scaffolds. |
-| `_gap_calls` | `function` | `L85-L113` | `def _gap_calls(sequence, agp_rows)` | Classify each N run of one sequence against the AGP rows that describe it. |
-| `classify_end` | `function` | `L116-L132` | `def classify_end(tract_present, evidence)` | Return (state, basis) for one chromosome end. `evidence` carries explicit calls only: |
-| `assess_final_assembly` | `function` | `L135-L182` | `def assess_final_assembly(sequences, agp, chromosomes, motif, min_repeats, end_evidence=None, chromosome_order=None)` | Assess final sequences against their AGP. |
-| `end_tsv_lines` | `function` | `L188-L191` | `def end_tsv_lines(assessment)` | — |
-
 ### `modules/local/curationsummary/resources/usr/bin/pde_curation_summary.py`
 
 | Symbol | Kind | Lines | Signature | Summary |
 | :--- | :--- | :--- | :--- | :--- |
 | `get_script_fingerprint` | `function` | `L28-L33` | `def get_script_fingerprint()` | — |
-| `parse_args` | `function` | `L36-L73` | `def parse_args()` | — |
-| `load_scorecard` | `function` | `L76-L86` | `def load_scorecard(filepath)` | Load and validate a single sample curation scorecard JSON file. |
-| `classify_tier` | `function` | `L89-L112` | `def classify_tier(sample_data)` | Classify sample into an executive curation status tier. End-cap completeness and the |
-| `parse_sample_record` | `function` | `L115-L272` | `def parse_sample_record(sc)` | Extract and normalise metrics from a single sample scorecard. |
-| `sample_from_assessment_path` | `function` | `L292-L294` | `def sample_from_assessment_path(path)` | — |
-| `assessment_final_state` | `function` | `L297-L330` | `def assessment_final_state(assessment)` | Final-state fields shared with the delivery's final_assembly_assessment.json (nuclear scope only for ends/rDNA). |
-| `parse_assessment_record` | `function` | `L333-L340` | `def parse_assessment_record(sample, assessment)` | Cohort row for a graph-delivered sample: final state from the assessment, BAM metrics unavailable. |
-| `_n` | `function` | `L343-L345` | `def _n(value, spec='')` | Format a possibly-unavailable number. |
-| `_tot` | `function` | `L348-L350` | `def _tot(samples, key)` | Sum a metric over the samples that report it; unavailable (None) values are skipped. |
-| `compute_cohort_aggregates` | `function` | `L353-L510` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
-| `generate_markdown_report` | `function` | `L513-L773` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
-| `generate_tsv_table` | `function` | `L776-L880` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
-| `load_validation` | `function` | `L883-L892` | `def load_validation(filepath)` | Load a single sample curation validation JSON file. |
-| `render_validation_summary_section` | `function` | `L895-L934` | `def render_validation_summary_section(validations_map)` | Renders cohort-level validation section for executive Markdown report. |
-| `main` | `function` | `L937-L1008` | `def main()` | — |
+| `parse_args` | `function` | `L36-L61` | `def parse_args()` | — |
+| `load_assessment` | `function` | `L64-L74` | `def load_assessment(filepath)` | Load a single final assessment JSON file. |
+| `classify_tier` | `function` | `L77-L100` | `def classify_tier(sample_data)` | Classify sample into an executive curation status tier. End-cap completeness and the |
+| `sample_from_assessment_path` | `function` | `L120-L122` | `def sample_from_assessment_path(path)` | — |
+| `assessment_final_state` | `function` | `L125-L158` | `def assessment_final_state(assessment)` | Final-state fields shared with the delivery's final_assembly_assessment.json (nuclear scope only for ends/rDNA). |
+| `parse_assessment_record` | `function` | `L161-L168` | `def parse_assessment_record(sample, assessment)` | Cohort row for a graph-delivered sample: final state from the assessment, BAM metrics unavailable. |
+| `_n` | `function` | `L171-L173` | `def _n(value, spec='')` | Format a possibly-unavailable number. |
+| `_tot` | `function` | `L176-L178` | `def _tot(samples, key)` | Sum a metric over the samples that report it; unavailable (None) values are skipped. |
+| `compute_cohort_aggregates` | `function` | `L181-L338` | `def compute_cohort_aggregates(samples_data)` | Aggregate cohort-wide statistics across all processed samples. |
+| `generate_markdown_report` | `function` | `L341-L601` | `def generate_markdown_report(prefix, agg, samples_data)` | Generate executive Markdown curation summary report. |
+| `generate_tsv_table` | `function` | `L604-L708` | `def generate_tsv_table(samples_data)` | Generate TSV tabular matrix of per-sample metrics. |
+| `main` | `function` | `L711-L761` | `def main()` | — |
 
 ### `modules/local/endledger/resources/usr/bin/pde_end_ledger.py`
 
 | Symbol | Kind | Lines | Signature | Summary |
 | :--- | :--- | :--- | :--- | :--- |
-| `revcomp` | `function` | `L35-L36` | `def revcomp(seq)` | — |
-| `opener` | `function` | `L39-L40` | `def opener(path, mode='rt')` | — |
-| `read_sequences` | `function` | `L43-L68` | `def read_sequences(path)` | FASTA or FASTQ (optionally gzipped) -> {name: upper-case sequence}. |
-| `one_mismatch_kmers` | `function` | `L73-L82` | `def one_mismatch_kmers(motif)` | — |
-| `TractFinder` | `class` | `L85-L113` | `class TractFinder` | — |
-| `TractFinder.__init__` | `method` | `L86-L91` | `def TractFinder.__init__(self, motif, policy)` | — |
-| `TractFinder.runs` | `method` | `L93-L113` | `def TractFinder.runs(self, seg)` | [(start, end, repeats)] of canonical (<=1 mismatch per unit) tracts in seg, merged across short gaps. |
-| `Aln` | `class` | `L118-L124` | `class Aln` | — |
-| `Aln.__init__` | `method` | `L121-L124` | `def Aln.__init__(self, f, label)` | — |
-| `parse_paf` | `function` | `L127-L142` | `def parse_paf(path, label, lengths)` | Primary-type records only (tp:A:S/I skipped). Appends qlen to `lengths` for the length distribution. |
-| `outward_dir` | `function` | `L147-L149` | `def outward_dir(aln, end)` | +1 if the outward direction runs along increasing read coordinates. |
-| `tip_distance` | `function` | `L152-L154` | `def tip_distance(aln, end)` | Outward end of the alignment relative to the chromosome tip (<=0 inside, >0 beyond). |
-| `Molecule` | `class` | `L157-L162` | `class Molecule` | One record's evidence at one end: where its non-telomeric extension stops and any tract after it. |
-| `Molecule.anchored` | `method` | `L161-L162` | `def Molecule.anchored(self, policy)` | — |
-| `analyse_record` | `function` | `L165-L213` | `def analyse_record(aln, end, seq, records_by_read, finder, policy, source)` | Evaluate one anchor record at `end`. Returns a Molecule, or None if the outward clip is chimeric. |
-| `tip_records` | `function` | `L216-L220` | `def tip_records(alns_by_chrom, chrom, tlen, end, policy)` | — |
-| `best_molecules` | `function` | `L223-L239` | `def best_molecules(alns_by_chrom, chrom, tlen, end, seqs, records_by_read, finder, policy, source)` | One Molecule per read: foldback anchor preferred, else the outermost anchored record. |
-| `cluster_by_cut` | `function` | `L242-L249` | `def cluster_by_cut(mols, window)` | — |
-| `arm_depth` | `function` | `L252-L268` | `def arm_depth(alns_by_chrom, chrom, tlen, end, site, policy)` | Mean molecule depth in the arm window proximal to the anchor of the site. |
-| `depth_bins` | `function` | `L271-L285` | `def depth_bins(alns_by_chrom, chrom, lo, hi, bin_bp, min_mapq)` | Per-bin mean depth (primary alignments, MAPQ >= min_mapq) over [lo, hi) of chrom. |
-| `median` | `function` | `L288-L291` | `def median(xs)` | — |
-| `tip_vs_arm_depth` | `function` | `L294-L302` | `def tip_vs_arm_depth(alns_by_chrom, chrom, tlen, end, policy)` | (tip mean depth, arm median depth or None) for the frozen tip. |
-| `frac_long` | `function` | `L305-L308` | `def frac_long(lengths, needed)` | — |
-| `fmt_slice` | `function` | `L311-L312` | `def fmt_slice(kind, rec, lo, hi, strand)` | — |
-| `frozen_tip` | `function` | `L317-L334` | `def frozen_tip(seq, end, finder, policy)` | Terminal tract on the frozen chromosome end: (repeats, start, end) in chromosome coords, or None. |
-| `blank_row` | `function` | `L337-L344` | `def blank_row(sample, chrom, end, commands)` | — |
-| `anchor_text` | `function` | `L347-L350` | `def anchor_text(m)` | — |
-| `list_ids` | `function` | `L353-L357` | `def list_ids(ids, limit)` | — |
-| `ladder_end` | `function` | `L360-L515` | `def ladder_end(ctx, chrom, end)` | — |
-| `load_ports` | `function` | `L518-L527` | `def load_ports(path, policy)` | — |
-| `index_alns` | `function` | `L530-L535` | `def index_alns(records)` | — |
-| `build_context` | `function` | `L538-L561` | `def build_context(args)` | — |
-| `chromosome_list` | `function` | `L564-L569` | `def chromosome_list(arg, assembly)` | — |
-| `main` | `function` | `L572-L594` | `def main(argv=None)` | — |
+| `revcomp` | `function` | `L44-L45` | `def revcomp(seq)` | — |
+| `opener` | `function` | `L48-L49` | `def opener(path, mode='rt')` | — |
+| `read_sequences` | `function` | `L52-L77` | `def read_sequences(path)` | FASTA or FASTQ (optionally gzipped) -> {name: upper-case sequence}. |
+| `one_mismatch_kmers` | `function` | `L82-L91` | `def one_mismatch_kmers(motif)` | — |
+| `TractFinder` | `class` | `L94-L142` | `class TractFinder` | — |
+| `TractFinder.__init__` | `method` | `L95-L103` | `def TractFinder.__init__(self, motif, policy)` | — |
+| `TractFinder.terminal_tract` | `method` | `L105-L120` | `def TractFinder.terminal_tract(self, seg)` | (start, end, repeats, longest exact run) of the tract that ends seg, or None. |
+| `TractFinder.runs` | `method` | `L122-L142` | `def TractFinder.runs(self, seg)` | [(start, end, repeats)] of canonical (<=1 mismatch per unit) tracts in seg, merged across short gaps. |
+| `Aln` | `class` | `L147-L153` | `class Aln` | — |
+| `Aln.__init__` | `method` | `L150-L153` | `def Aln.__init__(self, f, label)` | — |
+| `parse_paf` | `function` | `L156-L171` | `def parse_paf(path, label, lengths)` | Primary-type records only (tp:A:S/I skipped). Appends qlen to `lengths` for the length distribution. |
+| `outward_dir` | `function` | `L176-L178` | `def outward_dir(aln, end)` | +1 if the outward direction runs along increasing read coordinates. |
+| `tip_distance` | `function` | `L181-L183` | `def tip_distance(aln, end)` | Outward end of the alignment relative to the chromosome tip (<=0 inside, >0 beyond). |
+| `Molecule` | `class` | `L186-L191` | `class Molecule` | One record's evidence at one end: where its non-telomeric extension stops and any tract after it. |
+| `Molecule.anchored` | `method` | `L190-L191` | `def Molecule.anchored(self, policy)` | — |
+| `analyse_record` | `function` | `L194-L243` | `def analyse_record(aln, end, seq, records_by_read, finder, policy, source)` | Evaluate one anchor record at `end`. Returns a Molecule, or None if the outward clip is chimeric. |
+| `tip_records` | `function` | `L246-L249` | `def tip_records(alns_by_chrom, chrom, tlen, end, win)` | — |
+| `best_molecules` | `function` | `L252-L268` | `def best_molecules(alns_by_chrom, chrom, tlen, end, seqs, records_by_read, finder, policy, source, tip_tract_bp=0)` | One Molecule per read: foldback anchor preferred, else the outermost anchored record. |
+| `cluster_by_cut` | `function` | `L271-L278` | `def cluster_by_cut(mols, window)` | — |
+| `arm_depth` | `function` | `L281-L297` | `def arm_depth(alns_by_chrom, chrom, tlen, end, site, policy)` | Mean molecule depth in the arm window proximal to the anchor of the site. |
+| `depth_bins` | `function` | `L300-L306` | `def depth_bins(alns, tlen, bin_bp)` | Mean depth per bin over the chromosome. Every MAPQ counts, so a repeat is not mistaken for low depth. |
+| `median` | `function` | `L309-L312` | `def median(xs)` | — |
+| `germline_depth` | `function` | `L315-L333` | `def germline_depth(ctx, chrom, tlen, end, site)` | (True if depth proximal to the site is germline-only, note). |
+| `frac_long` | `function` | `L336-L339` | `def frac_long(lengths, needed)` | — |
+| `fmt_slice` | `function` | `L342-L343` | `def fmt_slice(kind, rec, lo, hi, strand)` | — |
+| `frozen_tip` | `function` | `L348-L363` | `def frozen_tip(seq, end, finder, policy)` | Terminal tract on the frozen chromosome end: (repeats, start, end) in chromosome coords, or None. |
+| `blank_row` | `function` | `L366-L373` | `def blank_row(sample, chrom, end, commands)` | — |
+| `anchor_text` | `function` | `L376-L379` | `def anchor_text(m)` | — |
+| `list_ids` | `function` | `L382-L386` | `def list_ids(ids, limit)` | — |
+| `frozen_tip_evidence` | `function` | `L389-L408` | `def frozen_tip_evidence(mols, inner, end, policy, period)` | (supporting, continuing) read names for a tract that starts at outward position `inner` of the frozen tip. |
+| `ladder_end` | `function` | `L411-L582` | `def ladder_end(ctx, chrom, end)` | — |
+| `load_ports` | `function` | `L585-L594` | `def load_ports(path, policy)` | — |
+| `index_alns` | `function` | `L597-L602` | `def index_alns(records)` | — |
+| `build_context` | `function` | `L605-L628` | `def build_context(args)` | — |
+| `chromosome_list` | `function` | `L631-L636` | `def chromosome_list(arg, assembly)` | — |
+| `main` | `function` | `L639-L661` | `def main(argv=None)` | — |
 
 ### `modules/local/identifyputativegrs/resources/usr/bin/pde_identify_grs.py`
 

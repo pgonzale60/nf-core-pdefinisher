@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "resources" / "usr" / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from final_assessment import assess_final_assembly, read_agp  # noqa: E402
 

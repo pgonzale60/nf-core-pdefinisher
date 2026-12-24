@@ -9,11 +9,9 @@ import json
 import re
 import shutil
 import tempfile
-import sys
 from pathlib import Path
 
-# The shared end/gap evaluator lives with the curation evaluator module; a process stages it beside this script.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules/local/curationevaluator/resources/usr/lib"))
+# A process stages the shared end/gap evaluator beside this script.
 from final_assessment import MITOCHONDRIAL_IDS, terminal_repeats  # noqa: E402
 
 

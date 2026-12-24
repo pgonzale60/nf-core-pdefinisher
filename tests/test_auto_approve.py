@@ -145,7 +145,7 @@ def test_guard_fails_when_the_source_bytes_differ_from_the_applied_edit(tmp_path
 def test_policy_carries_the_ladder_defaults_and_no_fill_settings():
     assert (POLICY["min_tract_repeats"], POLICY["min_reads_beyond_somatic"], POLICY["min_flank_bp"]) == (30, 2, 1000)
     assert not {"fallback", "duplication_audit", "recipe", "cap_min_repeats", "min_distinguishing_molecules"} & POLICY.keys()
-    assert "classes" not in POLICY["gap_edits"]
+    assert "gap_edits" not in POLICY
 
 
 FAKE_GFAPDEFINISHER = r'''#!/usr/bin/env python3
@@ -238,7 +238,7 @@ def test_auto_approve_delivers_ledger_caps_only_and_proposes_the_rest(tmp_path):
     fake.write_text(FAKE_GFAPDEFINISHER)
     fake.chmod(0o755)
     scripts = Path(__file__).resolve().parents[1] / "scripts"
-    env = {**os.environ, "PYTHONPATH": f"{scripts}:{scripts.parent}/modules/local/curationevaluator/resources/usr/lib"}
+    env = {**os.environ, "PYTHONPATH": str(scripts)}
     policy = scripts.parent / "assets/auto_approve_policy.json"
 
     def handoff(out, *extra):
@@ -256,7 +256,7 @@ def test_auto_approve_delivers_ledger_caps_only_and_proposes_the_rest(tmp_path):
     assert plan["objects"]["I"]["parts"][-1]["source"] == "hifi"
     proposals = json.loads((tmp_path / "auto/evidence/recipe_proposals.json").read_text())
     assert [(p["chrom"], p["end"], p["call"]) for p in proposals["end_edits"]] == [("I", "5p", "PROVISIONAL"), ("II", "3p", "CAP")]
-    assert proposals["gap_edits"] == []
+    assert "gap_edits" not in proposals
 
     bare = handoff(tmp_path / "bare")
     assert bare["auto"]["end_edits_applied"] == 0

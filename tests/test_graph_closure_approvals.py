@@ -36,14 +36,11 @@ def fixture(tmp_path):
     recipe.write_text(json.dumps({"expected_sha256": sha256(base)}))
     layout["recipe_sha256"] = sha256(recipe)
     plan.write_text(json.dumps(layout))
-    manifest = tmp_path / "I_patches_manifest.tsv"
-    manifest.write_text("gap_id\tchrom\tgap_start\tgap_end\toutcome\tleft_anchor_len\tright_anchor_len\tpatch_len\tpatch_fasta\n"
-                        "gap1\tI\t40\t44\tPATCH_GAP_INSERTION\t20\t20\t14\t/from/nextflow/work/gap1.fa\n")
-    return reference, base, plan, [manifest], recipe, sequence
+    return reference, base, plan, recipe, sequence
 
 
 def scenario(tmp_path):
-    reference, reviewed, plan, manifests, recipe, sequence = fixture(tmp_path)
+    reference, reviewed, plan, recipe, sequence = fixture(tmp_path)
     with reference.open("a") as handle:
         handle.write(f">scaffold_MT\n{MT}\n")
     ref_I = dict(read_fasta(reference))["I"]
@@ -56,10 +53,6 @@ def scenario(tmp_path):
     plan.write_text(json.dumps(layout))
     graph = tmp_path / "graph.gfa"
     graph.write_text("S\tcap\tACGT\n")
-    blueprint = tmp_path / "x.curation_manifest.json"
-    blueprint.write_text(json.dumps({"action_cards": []}))
-    walker = tmp_path / "x_walker_manifest.tsv"
-    walker.write_text("card_id\tchrom\tterminus\toutcome\nw1\tI\t5p\tEXTEND\n")
     row = {
         "end_id": "S:5p", "category": "shared", "horizon_port": "cap-", "family_unitig_matches": "",
         "curated_end_candidates": "I:5p:+:0:0:60",
@@ -78,9 +71,9 @@ def scenario(tmp_path):
         }))
 
     write()
-    return dict(reference=reference, reviewed=reviewed, plan=plan, manifests=manifests, recipe=recipe,
+    return dict(reference=reference, reviewed=reviewed, plan=plan, recipe=recipe,
                 sequence=sequence, row=row,
-                bam=[blueprint, walker, *manifests], approvals=approvals, graph=graph, write=write)
+                approvals=approvals, graph=graph, write=write)
 
 
 def typed_end(row):
@@ -103,7 +96,7 @@ def typed_end(row):
 
 def run_decide(tmp_path, s, row=None, typed=True):
     out = tmp_path / "edit_plan.json"
-    decide(s["reference"], [row or s["row"]], s["bam"], s["reviewed"], s["recipe"], out, nuclear_chromosomes={"I"},
+    decide(s["reference"], [row or s["row"]], s["reviewed"], s["recipe"], out, nuclear_chromosomes={"I"},
            closure_approvals=s["approvals"], graph_sha256=sha256(s["graph"]), closure_layout=s["plan"],
            typed_ends=typed_end(row or s["row"]) if typed else None)
     return json.loads(out.read_text())
@@ -118,10 +111,6 @@ def test_approved_graph_closure_delivers_nuclear_and_mitochondrial_outputs(tmp_p
     assert closure["targets"] == [{"record": "I", "side": "5p", "start": 0, "end": 0}]
     assert [c["port"] for c in closure["evidence"]["candidate_ends"]] == ["cap-", "alt-"]
     assert closure["approval"]["inward_anchor"]["bp"] == 40
-    walker = next(p for p in plan["proposals"] if p["kind"] == "EXTEND")
-    assert (walker["decision"], walker["reason"]) == ("superseded", "superseded_by_approved_graph_closure")
-    gap = next(p for p in plan["proposals"] if p["kind"] == "PATCH_GAP_INSERTION")
-    assert gap["decision"] == "review_required"
     assert plan["graph_closure_approvals"][0]["status"] == "accepted"
 
     fasta, final_plan = select_approved_ends(s["reference"], s["reviewed"], s["plan"], plan, {"I"}, 40, tmp_path)
@@ -188,15 +177,13 @@ def test_inward_anchor_must_lie_on_the_proposed_curated_alignment(tmp_path):
     ({"inward_anchor": {"bp": 40, "sha256": "0" * 64}}, None, "inward_anchor_differs_from_reference"),
     ({"side": "3p"}, None, "end_or_orientation_not_among_reference_alignments"),
 ])
-def test_unsupported_closures_are_withheld_and_competing_bam_edit_stays_reviewable(tmp_path, changes, tags, reason):
+def test_unsupported_closures_are_withheld(tmp_path, changes, tags, reason):
     s = scenario(tmp_path)
     s["write"](**changes)
     row = {**s["row"], "candidate_endings": tags} if tags else s["row"]
     plan = run_decide(tmp_path, s, row)
     closure = next(p for p in plan["proposals"] if p["id"] == "graph:S:5p")
     assert (closure["decision"], closure["reason"]) == ("withheld", reason)
-    walker = next(p for p in plan["proposals"] if p["kind"] == "EXTEND")
-    assert walker["decision"] == "review_required"
 
 
 def test_closure_absent_from_accepted_assembly_is_withheld(tmp_path):
@@ -267,7 +254,7 @@ def test_three_prime_closure_is_accepted_and_reported_in_the_end_review(tmp_path
            "curated_end_alignment_spans": '[{"record":"I","side":"3p","strand":"+","start":0,"end":100,"mapq":60}]',
            "candidate_families": ";C2", "candidate_molecules": "r1;r2"}
     out = tmp_path / "plan.json"
-    decide(reference, [row], [], reviewed, recipe, out, nuclear_chromosomes={"I"}, closure_approvals=approvals,
+    decide(reference, [row], reviewed, recipe, out, nuclear_chromosomes={"I"}, closure_approvals=approvals,
            graph_sha256=sha256(graph), closure_layout=layout, typed_ends=typed_end(row))
     plan = json.loads(out.read_text())
     assert next(p for p in plan["proposals"] if p["id"] == "graph:S:3p")["decision"] == "accepted"
@@ -278,7 +265,7 @@ def test_three_prime_closure_is_accepted_and_reported_in_the_end_review(tmp_path
     document = json.loads(approvals.read_text())
     document["recipe_sha256"] = sha256(recipe)
     approvals.write_text(json.dumps(document))
-    decide(reference, [row], [], reviewed, recipe, out, nuclear_chromosomes={"I"}, closure_approvals=approvals,
+    decide(reference, [row], reviewed, recipe, out, nuclear_chromosomes={"I"}, closure_approvals=approvals,
            graph_sha256=sha256(graph), closure_layout=layout, typed_ends=typed_end(row))
     assert json.loads(out.read_text())["graph_closure_approvals"][0]["reason"] == "inward_anchor_not_unique_in_accepted_assembly"
 
