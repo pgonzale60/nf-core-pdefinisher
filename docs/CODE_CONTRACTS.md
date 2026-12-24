@@ -162,40 +162,42 @@
 
 | Symbol | Kind | Lines | Signature | Summary |
 | :--- | :--- | :--- | :--- | :--- |
-| `revcomp` | `function` | `L35-L36` | `def revcomp(seq)` | — |
-| `opener` | `function` | `L39-L40` | `def opener(path, mode='rt')` | — |
-| `read_sequences` | `function` | `L43-L68` | `def read_sequences(path)` | FASTA or FASTQ (optionally gzipped) -> {name: upper-case sequence}. |
-| `one_mismatch_kmers` | `function` | `L73-L82` | `def one_mismatch_kmers(motif)` | — |
-| `TractFinder` | `class` | `L85-L113` | `class TractFinder` | — |
-| `TractFinder.__init__` | `method` | `L86-L91` | `def TractFinder.__init__(self, motif, policy)` | — |
-| `TractFinder.runs` | `method` | `L93-L113` | `def TractFinder.runs(self, seg)` | [(start, end, repeats)] of canonical (<=1 mismatch per unit) tracts in seg, merged across short gaps. |
-| `Aln` | `class` | `L118-L124` | `class Aln` | — |
-| `Aln.__init__` | `method` | `L121-L124` | `def Aln.__init__(self, f, label)` | — |
-| `parse_paf` | `function` | `L127-L142` | `def parse_paf(path, label, lengths)` | Primary-type records only (tp:A:S/I skipped). Appends qlen to `lengths` for the length distribution. |
-| `outward_dir` | `function` | `L147-L149` | `def outward_dir(aln, end)` | +1 if the outward direction runs along increasing read coordinates. |
-| `tip_distance` | `function` | `L152-L154` | `def tip_distance(aln, end)` | Outward end of the alignment relative to the chromosome tip (<=0 inside, >0 beyond). |
-| `Molecule` | `class` | `L157-L162` | `class Molecule` | One record's evidence at one end: where its non-telomeric extension stops and any tract after it. |
-| `Molecule.anchored` | `method` | `L161-L162` | `def Molecule.anchored(self, policy)` | — |
-| `analyse_record` | `function` | `L165-L213` | `def analyse_record(aln, end, seq, records_by_read, finder, policy, source)` | Evaluate one anchor record at `end`. Returns a Molecule, or None if the outward clip is chimeric. |
-| `tip_records` | `function` | `L216-L220` | `def tip_records(alns_by_chrom, chrom, tlen, end, policy)` | — |
-| `best_molecules` | `function` | `L223-L239` | `def best_molecules(alns_by_chrom, chrom, tlen, end, seqs, records_by_read, finder, policy, source)` | One Molecule per read: foldback anchor preferred, else the outermost anchored record. |
-| `cluster_by_cut` | `function` | `L242-L249` | `def cluster_by_cut(mols, window)` | — |
-| `arm_depth` | `function` | `L252-L268` | `def arm_depth(alns_by_chrom, chrom, tlen, end, site, policy)` | Mean molecule depth in the arm window proximal to the anchor of the site. |
-| `depth_bins` | `function` | `L271-L285` | `def depth_bins(alns_by_chrom, chrom, lo, hi, bin_bp, min_mapq)` | Per-bin mean depth (primary alignments, MAPQ >= min_mapq) over [lo, hi) of chrom. |
-| `median` | `function` | `L288-L291` | `def median(xs)` | — |
-| `tip_vs_arm_depth` | `function` | `L294-L302` | `def tip_vs_arm_depth(alns_by_chrom, chrom, tlen, end, policy)` | (tip mean depth, arm median depth or None) for the frozen tip. |
-| `frac_long` | `function` | `L305-L308` | `def frac_long(lengths, needed)` | — |
-| `fmt_slice` | `function` | `L311-L312` | `def fmt_slice(kind, rec, lo, hi, strand)` | — |
-| `frozen_tip` | `function` | `L317-L334` | `def frozen_tip(seq, end, finder, policy)` | Terminal tract on the frozen chromosome end: (repeats, start, end) in chromosome coords, or None. |
-| `blank_row` | `function` | `L337-L344` | `def blank_row(sample, chrom, end, commands)` | — |
-| `anchor_text` | `function` | `L347-L350` | `def anchor_text(m)` | — |
-| `list_ids` | `function` | `L353-L357` | `def list_ids(ids, limit)` | — |
-| `ladder_end` | `function` | `L360-L515` | `def ladder_end(ctx, chrom, end)` | — |
-| `load_ports` | `function` | `L518-L527` | `def load_ports(path, policy)` | — |
-| `index_alns` | `function` | `L530-L535` | `def index_alns(records)` | — |
-| `build_context` | `function` | `L538-L561` | `def build_context(args)` | — |
-| `chromosome_list` | `function` | `L564-L569` | `def chromosome_list(arg, assembly)` | — |
-| `main` | `function` | `L572-L594` | `def main(argv=None)` | — |
+| `revcomp` | `function` | `L44-L45` | `def revcomp(seq)` | — |
+| `opener` | `function` | `L48-L49` | `def opener(path, mode='rt')` | — |
+| `read_sequences` | `function` | `L52-L77` | `def read_sequences(path)` | FASTA or FASTQ (optionally gzipped) -> {name: upper-case sequence}. |
+| `one_mismatch_kmers` | `function` | `L82-L91` | `def one_mismatch_kmers(motif)` | — |
+| `TractFinder` | `class` | `L94-L142` | `class TractFinder` | — |
+| `TractFinder.__init__` | `method` | `L95-L103` | `def TractFinder.__init__(self, motif, policy)` | — |
+| `TractFinder.terminal_tract` | `method` | `L105-L120` | `def TractFinder.terminal_tract(self, seg)` | (start, end, repeats, longest exact run) of the tract that ends seg, or None. |
+| `TractFinder.runs` | `method` | `L122-L142` | `def TractFinder.runs(self, seg)` | [(start, end, repeats)] of canonical (<=1 mismatch per unit) tracts in seg, merged across short gaps. |
+| `Aln` | `class` | `L147-L153` | `class Aln` | — |
+| `Aln.__init__` | `method` | `L150-L153` | `def Aln.__init__(self, f, label)` | — |
+| `parse_paf` | `function` | `L156-L171` | `def parse_paf(path, label, lengths)` | Primary-type records only (tp:A:S/I skipped). Appends qlen to `lengths` for the length distribution. |
+| `outward_dir` | `function` | `L176-L178` | `def outward_dir(aln, end)` | +1 if the outward direction runs along increasing read coordinates. |
+| `tip_distance` | `function` | `L181-L183` | `def tip_distance(aln, end)` | Outward end of the alignment relative to the chromosome tip (<=0 inside, >0 beyond). |
+| `Molecule` | `class` | `L186-L191` | `class Molecule` | One record's evidence at one end: where its non-telomeric extension stops and any tract after it. |
+| `Molecule.anchored` | `method` | `L190-L191` | `def Molecule.anchored(self, policy)` | — |
+| `analyse_record` | `function` | `L194-L243` | `def analyse_record(aln, end, seq, records_by_read, finder, policy, source)` | Evaluate one anchor record at `end`. Returns a Molecule, or None if the outward clip is chimeric. |
+| `tip_records` | `function` | `L246-L249` | `def tip_records(alns_by_chrom, chrom, tlen, end, win)` | — |
+| `best_molecules` | `function` | `L252-L268` | `def best_molecules(alns_by_chrom, chrom, tlen, end, seqs, records_by_read, finder, policy, source, tip_tract_bp=0)` | One Molecule per read: foldback anchor preferred, else the outermost anchored record. |
+| `cluster_by_cut` | `function` | `L271-L278` | `def cluster_by_cut(mols, window)` | — |
+| `arm_depth` | `function` | `L281-L297` | `def arm_depth(alns_by_chrom, chrom, tlen, end, site, policy)` | Mean molecule depth in the arm window proximal to the anchor of the site. |
+| `depth_bins` | `function` | `L300-L306` | `def depth_bins(alns, tlen, bin_bp)` | Mean depth per bin over the chromosome. Every MAPQ counts, so a repeat is not mistaken for low depth. |
+| `median` | `function` | `L309-L312` | `def median(xs)` | — |
+| `germline_depth` | `function` | `L315-L333` | `def germline_depth(ctx, chrom, tlen, end, site)` | (True if depth proximal to the site is germline-only, note). |
+| `frac_long` | `function` | `L336-L339` | `def frac_long(lengths, needed)` | — |
+| `fmt_slice` | `function` | `L342-L343` | `def fmt_slice(kind, rec, lo, hi, strand)` | — |
+| `frozen_tip` | `function` | `L348-L363` | `def frozen_tip(seq, end, finder, policy)` | Terminal tract on the frozen chromosome end: (repeats, start, end) in chromosome coords, or None. |
+| `blank_row` | `function` | `L366-L373` | `def blank_row(sample, chrom, end, commands)` | — |
+| `anchor_text` | `function` | `L376-L379` | `def anchor_text(m)` | — |
+| `list_ids` | `function` | `L382-L386` | `def list_ids(ids, limit)` | — |
+| `frozen_tip_evidence` | `function` | `L389-L408` | `def frozen_tip_evidence(mols, inner, end, policy, period)` | (supporting, continuing) read names for a tract that starts at outward position `inner` of the frozen tip. |
+| `ladder_end` | `function` | `L411-L582` | `def ladder_end(ctx, chrom, end)` | — |
+| `load_ports` | `function` | `L585-L594` | `def load_ports(path, policy)` | — |
+| `index_alns` | `function` | `L597-L602` | `def index_alns(records)` | — |
+| `build_context` | `function` | `L605-L628` | `def build_context(args)` | — |
+| `chromosome_list` | `function` | `L631-L636` | `def chromosome_list(arg, assembly)` | — |
+| `main` | `function` | `L639-L661` | `def main(argv=None)` | — |
 
 ### `modules/local/identifyputativegrs/resources/usr/bin/pde_identify_grs.py`
 
