@@ -19,10 +19,17 @@
     "frozen_tip_scan_bp": 50000,
     "frozen_tip_max_offset_bp": 50,
     "arm_coverage_window_bp": 5000,
-    "port_evidence_kinds": ["satellite", "exclusion", "port"],
     "max_listed_reads": 50,
     "somatic_depth_ratio": 0.5,
     "site_depth_window_start_bp": 10000,
     "site_depth_window_end_bp": 20000,
-    "depth_bin_bp": 1000
+    "depth_bin_bp": 1000,
+    "link_kmer": 31,
+    "link_step_bp": 200,
+    "link_min_molecules": 3,
+    "link_min_clip_bp": 500,
+    "link_chain_tolerance_bp": 500,
+    "link_core_bins": 10,
+    "link_max_core_bp": 600000,
+    "link_past_core_bp": 10000
 }

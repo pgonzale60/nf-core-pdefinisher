@@ -15,7 +15,7 @@ The pipeline publishes evidence and never writes a FASTA. `PDE_RECONNAISSANCE` p
 
 1. **GRS segmentation** — `DELFIES` neo-telomere breakpoints, `mosdepth` coverage, `RED` repeats, `IDENTIFYPUTATIVEGRS`, `MOSDEPTHQUANTIZE`, `GFASTATSGAPS`, `SEGMENTQUANTIZED` and `MOSDEPTHCLASS`. `<assembly_name>.pde_segments.bed` classifies each region as core, germline-restricted (GRS) or uncertain.
 2. **Chromosome-end evidence** — soft-clipped end reads (`SOFTCLIPENDS`), teloclip overhangs (`TELOCLIP_EXTRACT`) and telomeric junction profiling (`TELOMERICJUNCTIONPROFILER`).
-3. **Per-end ledger** — one evidence-based call per chromosome end (`ENDLEDGER`), from the HiFi reads and from unitigs assembled from the telomere-bearing reads (`HIFIASM`).
+3. **Per-end ledger** — three evidence-based answers per chromosome end (`ENDLEDGER`), from the HiFi reads and from unitigs assembled from the telomere-bearing reads (`HIFIASM`).
 
 ## Usage
 
@@ -46,9 +46,11 @@ Optional parameters:
 
 ## Per-end ledger
 
-Every sample gets `end_ledger/<sample>.end_ledger.tsv`, with one row for each end of each declared chromosome. The HiFi reads, and unitigs assembled from the telomere-bearing HiFi reads, are aligned to the input assembly and go through the same checks. `CAP` needs at least two uniquely anchored molecules that end in telomere, no pair of molecules continuing past that point, and germline evidence: molecules beyond a somatic telomere-addition cluster, or depth just inside the site well below the chromosome median. A read counts for the end that holds its innermost uniquely placed segment, so ends that share a repeat do not share reads. Telomere already present on the input tip is tested the same way. A site that could be a somatic break, a single molecule or a unitig alone is `PROVISIONAL`; everything else is `OPEN`. No end is called `CAP` by exclusion or repeat similarity. `OPEN` means the reads do not settle the end, not that no telomere exists.
+Every sample gets `end_ledger/<sample>.end_ledger.tsv`, with one row for each end of each declared chromosome. The HiFi reads, and unitigs assembled from the telomere-bearing HiFi reads, are aligned to the input assembly and go through the same checks. Three questions are answered separately: is the telomere real (`telomere`), does the germline chromosome end there (`germline_end`), and do reads tie the tip to its chromosome (`arm_link`). `resolves_with` names the data that would settle what is open. See [output](docs/output.md#per-end-ledger).
 
-`patch_source` names the sequence a `CAP` would copy, as `<read|unitig|frozen>:<record_id>:<start>-<end>:<+|->`. [`assets/end_ledger_policy.json`](assets/end_ledger_policy.json) holds every threshold. `scripts/score_end_ledger.py` compares a ledger with a reviewed one.
+A read counts for the end that holds its innermost uniquely placed segment, so ends that share a repeat do not share reads. Telomere already present on the input tip is tested like any other. Repeat similarity and exclusion never count as support.
+
+`patch_source` names the sequence that carries the telomere, as `<read|unitig|frozen>:<record_id>:<start>-<end>:<+|->`. [`assets/end_ledger_policy.json`](assets/end_ledger_policy.json) holds every threshold. `scripts/score_end_ledger.py` compares a ledger with a reviewed one.
 
 ## Audit chromosome ends on a curated assembly
 

@@ -12,7 +12,8 @@ First software release of nf-core/pdefinisher.
 - The `test` profile exercises a synthetic assembly and indexed BAM.
 - `DELFIES` publishes `breakpoint_foci__S2G.tsv`; `PDE_IDENTIFYPUTATIVEGRS` builds breakpoints from its per-strand support instead of the collapsed `breakpoint_locations.bed`, so reciprocal micro-GRS cuts are kept (#37).
 - Per-species publishing now writes to `<species>/analysis/<assembly_name>/pdefinisher/<dir>`; new optional samplesheet column `assembly_name`, required when `per_species_outdir` is set (#35).
-- Per-end evidence ledger (#189, #195): every sample with an assembly and a HiFi BAM gets `end_ledger/<sample>.end_ledger.tsv`, with one row per end of each declared chromosome. Evidence comes from the HiFi reads and from unitigs assembled from the telomere-bearing HiFi reads. No end is called `CAP` by exclusion or repeat similarity.
+- Per-end evidence ledger (#189, #195, #197): every sample with an assembly and a HiFi BAM gets `end_ledger/<sample>.end_ledger.tsv`, with one row per end of each declared chromosome. It answers separately whether the telomere is real, whether the germline chromosome ends there, and whether reads link the tip to its chromosome, and names the data that would settle the rest. Evidence comes from the HiFi reads and from unitigs assembled from the telomere-bearing HiFi reads.
+- `scripts/planted_end_controls.py` plants chromosome ends with a known answer in real data and counts the wrong ledger answers (#197).
 
 ### Changed
 
@@ -29,6 +30,6 @@ First software release of nf-core/pdefinisher.
 
 ### Fixed
 
-- `ENDLEDGER` no longer calls `CAP` for telomere on the input tip without read support, for ends that reads continue past, for possible somatic breaks with few reads, or on one telomere molecule. ONT-miscalled telomere is not counted, and patches prefer unitig and HiFi sequence over ONT (#194).
+- `ENDLEDGER` no longer accepts telomere on the input tip without read support, ends that reads continue past, possible somatic breaks, or a single telomere molecule. ONT-miscalled telomere is not counted, and patches prefer unitig and HiFi sequence over ONT (#194).
 - `ENDLEDGER` keeps telomere-ending reads whose tail also aligns to another locus, and counts each read only at the end that holds its innermost uniquely placed segment (#195).
 - Workflow outputs now honour `--outdir` instead of landing in `./results` (#72).
