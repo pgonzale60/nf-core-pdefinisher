@@ -194,17 +194,42 @@ def test_foldback_molecules_record_inverted_dup(tmp_path):
     assert row["patch_source"].startswith("read:fold")
 
 
-def test_chimeric_tract_read_is_not_evidence(tmp_path):
+def shared_tail_reads(sc, n, tail_strand="-", tail_at=(0, 1500)):
+    """n reads running [I 3p arm][1.5 kb that also aligns to II][telomere]."""
+    for i in range(n):
+        seq = rnd(sc.rng, 5000) + rnd(sc.rng, 1500) + MOTIF * 40
+        sc.reads[f"shared{i}"] = seq
+        sc.add_paf(f"shared{i}", len(seq), 0, 5000, "+", "I", CHROM_LEN - 5000, CHROM_LEN, 60)
+        sc.add_paf(f"shared{i}", len(seq), 5000, 6500, tail_strand, "II", *tail_at, 60)
+
+
+def test_reads_agreeing_on_a_tail_shared_with_another_end_cap_only_their_innermost_anchor(tmp_path):
+    sc = Scenario(tmp_path, chroms=("I", "II"))
+    sc.core_depth(20)
+    sc.core_depth(20, chrom="II")
+    shared_tail_reads(sc, 3)
+    rows = sc.run(chroms="I;II")
+    assert rows[("I", "3p")]["call"] == "CAP" and "tail_resembles_another_locus=3" in rows[("I", "3p")]["notes"]
+    assert rows[("II", "5p")]["call"] == "OPEN" and rows[("II", "5p")]["tract_ended_reads"] == "0"
+
+
+def test_one_read_with_a_tail_from_another_locus_is_at_most_provisional(tmp_path):
     sc = Scenario(tmp_path)
-    for _ in range(3):
-        outward = rnd(sc.rng, 1500) + MOTIF * 40
-        seq = rnd(sc.rng, ARM) + outward
-        sc.n += 1
-        name = f"chim{sc.n}"
-        sc.reads[name] = seq
-        sc.add_paf(name, len(seq), 0, ARM, "+", "I", CHROM_LEN - ARM, CHROM_LEN, 60)
-        sc.add_paf(name, len(seq), ARM, ARM + 1500, "+", "I", 5000, 6500, 60)  # clip aligns elsewhere
-    assert sc.run()[("I", "3p")]["call"] == "OPEN"
+    sc.core_depth(20)
+    shared_tail_reads(sc, 1, "+", (90000, 91500))
+    assert sc.run()[("I", "3p")]["call"] == "PROVISIONAL"
+
+
+def test_ends_of_one_chromosome_sharing_a_repeat_do_not_share_reads(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.core_depth(20)
+    for i in range(3):
+        seq = rnd(sc.rng, 7000) + MOTIF * 40
+        sc.reads[f"rep{i}"] = seq
+        sc.add_paf(f"rep{i}", len(seq), 0, 4500, "+", "I", CHROM_LEN - 4500, CHROM_LEN, 60)
+        sc.add_paf(f"rep{i}", len(seq), 3000, 7000, "-", "I", 0, 4000, 60)  # copy of the repeat at the other end
+    rows = sc.run()
+    assert rows[("I", "3p")]["call"] == "CAP" and rows[("I", "5p")]["call"] == "OPEN"
 
 
 def capped_tip(tmp_path, end="3p", repeats=50):

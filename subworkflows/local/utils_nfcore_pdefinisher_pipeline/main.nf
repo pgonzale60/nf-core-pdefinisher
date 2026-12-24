@@ -31,7 +31,6 @@ workflow PIPELINE_INITIALISATION {
     help              // boolean: Display help message and exit
     help_full         // boolean: Show the full help message
     _show_hidden       // boolean: Show hidden parameters in the help message
-    allow_graph        // boolean: Accept graph-backed samples in this entry point
 
     main:
 
@@ -65,7 +64,7 @@ workflow PIPELINE_INITIALISATION {
     //
     // Pre-run verification gate: fail-fast parameter & path integrity check
     //
-    validateInputParameters(allow_graph)
+    validateInputParameters()
 
     //
     // Create channel from input file provided through params.input
@@ -73,7 +72,7 @@ workflow PIPELINE_INITIALISATION {
     channel
         .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
         .map { meta, assembly, bam, bai ->
-            def resolved_bai = !bam ? [] : bai ? file(bai, checkIfExists: true) : (
+            def resolved_bai = bai ? file(bai, checkIfExists: true) : (
                 file("${bam}.bai").exists() ? file("${bam}.bai", checkIfExists: true) :
                 file("${bam}.csi", checkIfExists: true)
             )
@@ -83,7 +82,7 @@ workflow PIPELINE_INITIALISATION {
                 chromosomes    : norm_chroms,
                 telomere_repeat: norm_telo
             ]
-            return [ enriched_meta, file(assembly, checkIfExists: true), bam ? file(bam, checkIfExists: true) : [], resolved_bai ]
+            return [ enriched_meta, file(assembly, checkIfExists: true), file(bam, checkIfExists: true), resolved_bai ]
         }
         .set { ch_samplesheet }
 
@@ -172,11 +171,11 @@ PDE Finisher options:
   --telomere_repeat      Canonical telomere repeat monomer (default: 'TTAGGC')
   --chromosomes          Comma-separated list of chromosome names (e.g. 'I,II,III,IV,V,X')
   --curation_policy      Path to curation policy JSON (default: 'assets/curation_policy.json')
-  --auto_approve         Apply CAP ends from the per-end ledger (verbatim read/unitig slices only); propose the rest (default: false)
 
 Tool-specific options:
   --delfies_args         Extra arguments for DELFIES breakpoint detection
   --mosdepth_args        Extra arguments for mosdepth coverage profiling
+  --hifiasm_args         Extra arguments for assembling telomere-bearing reads
 
 Generic options:
   --help                 Display this help message and exit
@@ -221,10 +220,6 @@ def samplesheetToList(String samplesheet_file, String _schema_path = null) {
         if (telo)   meta.telomere_repeat = telo
         if (species)       meta.species = species
         if (assembly_name) meta.assembly_name = assembly_name
-        def graph_inputs = graphInputs(header, cols).collectEntries { key, value ->
-            [(key): samplesheetPath(value, ss)]
-        }
-        if (graph_inputs) meta.graph_inputs = graph_inputs
 
         records << [ meta, samplesheetPath(assembly, ss), samplesheetPath(bam, ss), samplesheetPath(bai, ss) ]
     }
@@ -236,14 +231,6 @@ def samplesheetPath(value, samplesheet) {
     def path = file(value)
     if (value.startsWith('/') || value.contains('://') || path.exists()) return path
     return samplesheet.toAbsolutePath().parent.resolve(value)
-}
-
-def graphInputs(List header, List columns) {
-    def keys = ['gfa', 'end_archive', 'raw_gfa', 'tiara', 'barrnap', 'ont_paf', 'raw_ont_paf', 'ont_reads', 'hifi_reads', 'graph_recipe', 'graph_approvals']
-    keys.collectEntries { key ->
-        def index = header.indexOf(key)
-        index >= 0 && index < columns.size() && columns[index] ? [(key): columns[index]] : [:]
-    }
 }
 
 //
@@ -260,12 +247,12 @@ def paramsSummaryMap(_workflow, Map _options = [:]) {
     summary['PDE Finisher Options'] = [
         'telomere_repeat'            : params.telomere_repeat,
         'chromosomes'                : params.chromosomes,
-        'curation_policy'            : params.curation_policy,
-        'auto_approve'               : params.auto_approve
+        'curation_policy'            : params.curation_policy
     ]
     summary['Tool Arguments'] = [
         'delfies_args'               : params.delfies_args,
-        'mosdepth_args'              : params.mosdepth_args
+        'mosdepth_args'              : params.mosdepth_args,
+        'hifiasm_args'               : params.hifiasm_args
     ]
     summary['Execution Environment'] = [
         'launchDir'                  : workflow.launchDir,
@@ -280,7 +267,7 @@ def paramsSummaryMap(_workflow, Map _options = [:]) {
 //
 // Pre-run verification gate: fail-fast parameter & path integrity check
 //
-def validateInputParameters(boolean allow_graph) {
+def validateInputParameters() {
     def validation_errors = []
 
     // 1. Mandatory Input Samplesheet
@@ -311,7 +298,7 @@ def validateInputParameters(boolean allow_graph) {
                 if (assembly_idx < 0) {
                     validation_errors.add("Samplesheet header is missing required column 'assembly': ${lines[0]}")
                 }
-                if (bam_idx < 0 && !allow_graph) {
+                if (bam_idx < 0) {
                     validation_errors.add("Samplesheet header is missing required column 'bam': ${lines[0]}")
                 }
 
@@ -319,40 +306,7 @@ def validateInputParameters(boolean allow_graph) {
                     def row_num = line_idx + 2
                     def cols = line.split(separator, -1).collect { x -> x.trim() }
                     def sample_id = sample_idx >= 0 && sample_idx < cols.size() ? cols[sample_idx] : "row_${row_num}"
-                    def graph = graphInputs(header, cols)
-                    def bam_required = !allow_graph || !graph
                     def bam_path = bam_idx >= 0 && bam_idx < cols.size() ? cols[bam_idx] : null
-                    def label = "Samplesheet row ${row_num} (sample '${sample_id}')"
-
-                    if (allow_graph && graph) {
-                        if (!graph.gfa) {
-                            validation_errors.add("${label}: supply 'gfa' for graph finishing.")
-                        }
-                        if (!graph.end_archive && !graph.hifi_reads && !bam_path) {
-                            validation_errors.add("${label}: supply 'end_archive' or HiFi reads ('hifi_reads' or 'bam') to build telomere end families for graph finishing.")
-                        }
-                        def chr_idx = header.indexOf('chromosomes')
-                        if (!params.chromosomes && !(chr_idx >= 0 && chr_idx < cols.size() && cols[chr_idx])) {
-                            validation_errors.add("${label}: graph finishing requires chromosome names.")
-                        }
-                        def name_idx = header.indexOf('assembly_name')
-                        if (bam_path && !(name_idx >= 0 && name_idx < cols.size() && cols[name_idx])) {
-                            validation_errors.add("${label}: supply 'assembly_name' to run BAM-based evidence modules.")
-                        }
-                        if (graph.graph_approvals && !graph.graph_recipe) {
-                            validation_errors.add("${label}: 'graph_approvals' requires 'graph_recipe' on the same row.")
-                        }
-                        if (graph.raw_ont_paf && !graph.raw_gfa) {
-                            validation_errors.add("${label}: 'raw_ont_paf' requires 'raw_gfa' on the same row.")
-                        }
-                        graph.each { key, value ->
-                            def artifact = samplesheetPath(value, ss_file)
-                            if (!artifact.exists() || (key == 'end_archive' ? !artifact.isDirectory() : !artifact.isFile())) {
-                                validation_errors.add("${label}: invalid '${key}' path: ${value}")
-                            }
-                        }
-                    }
-
                     if (!sample_id || sample_id.contains(' ')) {
                         validation_errors.add("Samplesheet row ${row_num}: 'sample' ID must not be empty or contain whitespace (found: '${sample_id}').")
                     }
@@ -371,28 +325,26 @@ def validateInputParameters(boolean allow_graph) {
                         }
                     }
 
-                    if (bam_required || bam_path) {
-                        if (!bam_path) {
-                            validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): 'bam' column is empty.")
+                    if (!bam_path) {
+                        validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): 'bam' column is empty.")
+                    } else {
+                        def f = samplesheetPath(bam_path, ss_file)
+                        if (!f.exists()) {
+                            validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): BAM file does not exist: ${bam_path}")
+                        } else if (f.isEmpty()) {
+                            validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): BAM file is empty: ${bam_path}")
                         } else {
-                            def f = samplesheetPath(bam_path, ss_file)
-                            if (!f.exists()) {
-                                validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): BAM file does not exist: ${bam_path}")
-                            } else if (f.isEmpty()) {
-                                validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): BAM file is empty: ${bam_path}")
+                            def bai_path = bai_idx >= 0 && bai_idx < cols.size() && cols[bai_idx] ? cols[bai_idx] : null
+                            if (bai_path) {
+                                def b = samplesheetPath(bai_path, ss_file)
+                                if (!b.exists()) {
+                                    validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): BAI file does not exist: ${bai_path}")
+                                }
                             } else {
-                                def bai_path = bai_idx >= 0 && bai_idx < cols.size() && cols[bai_idx] ? cols[bai_idx] : null
-                                if (bai_path) {
-                                    def b = samplesheetPath(bai_path, ss_file)
-                                    if (!b.exists()) {
-                                        validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): BAI file does not exist: ${bai_path}")
-                                    }
-                                } else {
-                                    def default_bai = file("${f}.bai")
-                                    def default_csi = file("${f}.csi")
-                                    if (!default_bai.exists() && !default_csi.exists()) {
-                                        validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): Neither ${bam_path}.bai nor ${bam_path}.csi index found.")
-                                    }
+                                def default_bai = file("${f}.bai")
+                                def default_csi = file("${f}.csi")
+                                if (!default_bai.exists() && !default_csi.exists()) {
+                                    validation_errors.add("Samplesheet row ${row_num} (sample '${sample_id}'): Neither ${bam_path}.bai nor ${bam_path}.csi index found.")
                                 }
                             }
                         }
@@ -414,17 +366,11 @@ def validateInputParameters(boolean allow_graph) {
         validation_errors.add("Mandatory parameter --outdir <path/to/output_dir> is missing.")
     }
 
-    // 3. Curation Policy & Telomere End Clusters Config verification
+    // 3. Curation policy
     if (params.curation_policy) {
         def cp = file(params.curation_policy)
         if (!cp.exists()) {
             validation_errors.add("Curation policy JSON does not exist: ${params.curation_policy}")
-        }
-    }
-    if (params.telomere_end_clusters_config) {
-        def tc = file(params.telomere_end_clusters_config)
-        if (!tc.exists()) {
-            validation_errors.add("Telomere end-clusters config JSON does not exist: ${params.telomere_end_clusters_config}")
         }
     }
 

@@ -1,7 +1,7 @@
 {
     "-profile test": {
         "content": [
-            "BARRNAP:\n  barrnap: 0.9\nDELFIES:\n  delfies: 0.11.0\nEXTRACTTELOMERICREADS:\n  bbmap: 39.08\n  samtools: 1.21\nGFASTATSGAPS:\n  gfastats: v1.3.6\nIDENTIFYPUTATIVEGRS:\n  python: 3.10\nMOSDEPTH:\n  gzip: 1.14\n  mosdepth: 0.3.14\nMOSDEPTHCLASS:\n  gzip: 1.14\n  mosdepth: 0.3.14\nMOSDEPTHQUANTIZE:\n  gzip: 1.14\n  mosdepth: 0.3.14\nRED:\n  red: 2018.09.10\nSEGMENTQUANTIZED:\n  python: 3.10\nSOFTCLIPENDS:\n  pysam: 0.23.3\n  python: 3.10.14\nTELOCLIP_EXTRACT:\n  samtools: 1.21\n  teloclip: teloclip, version 0.4.0\nTELOMERICJUNCTIONPROFILER:\n  python: 3.10.22\n  vsearch: v2.29.4_linux_x86_64"
+            "BARRNAP:\n  barrnap: 0.9\nDELFIES:\n  delfies: 0.11.0\nENDLEDGER:\n  python: 3.10.22\nEXTRACTTELOMERICREADS:\n  bbmap: 39.08\n  samtools: 1.21\nGFASTATSGAPS:\n  gfastats: v1.3.6\nHIFIASM:\n  hifiasm: 0.25.0-r726\n  samtools: 1.23\nIDENTIFYPUTATIVEGRS:\n  python: 3.10\nMINIMAP2_LEDGER_HIFI:\n  minimap2: 2.30-r1287\nMOSDEPTH:\n  gzip: 1.14\n  mosdepth: 0.3.14\nMOSDEPTHCLASS:\n  gzip: 1.14\n  mosdepth: 0.3.14\nMOSDEPTHQUANTIZE:\n  gzip: 1.14\n  mosdepth: 0.3.14\nRED:\n  red: 2018.09.10\nSEGMENTQUANTIZED:\n  python: 3.10\nSOFTCLIPENDS:\n  pysam: 0.23.3\n  python: 3.10.14\nTELOCLIP_EXTRACT:\n  samtools: 1.21\n  teloclip: teloclip, version 0.4.0\nTELOMERICJUNCTIONPROFILER:\n  python: 3.10.22\n  vsearch: v2.29.4_linux_x86_64"
         ],
         "timestamp": "2026-11-30T05:59:12.556234",
         "meta": {

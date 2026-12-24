@@ -22,9 +22,11 @@ nextflow_pipeline {
                             .readLines().takeWhile { it != 'Workflow:' }.join('\n')
                     ).match()
                 },
-                // The BAM route is evidence-only: it never writes a FASTA or AGP.
-                { assert !new File("$outputDir/curated_assembly").exists() },
-                { assert !new File("$outputDir/mitochondrial_assembly").exists() },
+                {
+                    // One row per end of each declared chromosome, without a GFA.
+                    def rows = new File("$outputDir/end_ledger/synthetic.end_ledger.tsv").readLines().collect { it.split('\t', -1) }
+                    assert rows.drop(1).collect { "${it[1]}:${it[2]}" } == ['I:5p', 'I:3p', 'II:5p', 'II:3p', 'III:5p', 'III:3p']
+                },
                 { assert new File("$outputDir/bam_evidence/synthetic.pde_segments.bed").exists() },
                 { assert new File("$outputDir/bam_evidence/synthetic.final.grs_summary.tsv").exists() },
                 { assert new File("$outputDir/bam_evidence/synthetic.terminal_softclips.tsv").exists() },
