@@ -14,6 +14,9 @@ control        what is planted at both ends of every declared chromosome       w
   trimmed       2 kb removed from each real end; no known answer, compared     (recovery of the original answers)
                 with the ledger of the unmodified assembly
 
+At a somatic break the call is wrong only if reads that turn into telomere at the break support it. Reads that run past the
+break to telomere further out reach another site, which may be the real end: verdict `beyond`, not scored.
+
 Usage: planted_end_controls.py --ledger-script pde_end_ledger.py --policy P.json --assembly A.fa --paf R.paf --reads T.fq.gz
          --chromosomes 'I;II' --sample S --seed 197 --out-dir DIR
 Writes DIR/<control>.end_ledger.tsv and DIR/summary.tsv (one row per planted end).
@@ -101,7 +104,7 @@ def somatic_breaks(el, ctx, chroms):
                                               else a.ts <= at - PAST_BREAK and a.te >= at + 1000)}
                 if len(past) >= 2:
                     beyond = {a.q for a in alns if (a.te > at + 200 if end == "3p" else a.ts < at - 200)}
-                    out[(chrom, end)] = (at, beyond - healed)
+                    out[(chrom, end)] = (at, beyond - healed, healed)
                     break
     return out
 
@@ -177,8 +180,14 @@ def main(argv=None):
             for r in csv.DictReader(handle, delimiter="\t"):
                 if (r["chrom"], r["end"]) in ends:
                     column, value = wrong.get(control, (None, None))
+                    verdict = "." if column is None else "wrong" if r[column] == value else "ok"
+                    if verdict == "wrong" and control.startswith("somatic") and not r["patch_source"].startswith("frozen"):
+                        healed = breaks[(r["chrom"], r["end"])][2]
+                        named = [x for x in r["cap_reads"].split(",") if not x.startswith("...")]
+                        if not healed.intersection(named):
+                            verdict = "beyond"
                     summary.append([args.sample, control, r["chrom"], r["end"], r["telomere"], r["germline_end"], r["arm_link"],
-                                    "." if column is None else "wrong" if r[column] == value else "ok", r["notes"]])
+                                    verdict, r["notes"]])
         fasta.unlink()
         paf.unlink()
     with open(out / "summary.tsv", "w", newline="") as handle:
