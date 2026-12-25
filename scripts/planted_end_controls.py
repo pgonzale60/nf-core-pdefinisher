@@ -15,7 +15,8 @@ control        what is planted at both ends of every declared chromosome       w
                 with the ledger of the unmodified assembly
 
 At a somatic break the call is wrong only if reads that turn into telomere at the break support it. Reads that run past the
-break to telomere further out reach another site, which may be the real end: verdict `beyond`, not scored.
+break to telomere further out reach another site, which may be the real end: verdict `beyond`, not scored. Verdict
+`depth_only`: the ledger claims a germline end from low depth alone and says so.
 
 Usage: planted_end_controls.py --ledger-script pde_end_ledger.py --policy P.json --assembly A.fa --paf R.paf --reads T.fq.gz
          --chromosomes 'I;II' --sample S --seed 197 --out-dir DIR
@@ -181,7 +182,9 @@ def main(argv=None):
                 if (r["chrom"], r["end"]) in ends:
                     column, value = wrong.get(control, (None, None))
                     verdict = "." if column is None else "wrong" if r[column] == value else "ok"
-                    if verdict == "wrong" and control.startswith("somatic") and not r["patch_source"].startswith("frozen"):
+                    if column == "germline_end" and r["telomere"] == "supported" and r[column] == "depth_only":
+                        verdict = "depth_only"
+                    if verdict != "ok" and control.startswith("somatic") and not r["patch_source"].startswith("frozen"):
                         healed = breaks[(r["chrom"], r["end"])][2]
                         named = [x for x in r["cap_reads"].split(",") if not x.startswith("...")]
                         if not healed.intersection(named):

@@ -15,7 +15,7 @@ CHROM_LEN = 200000
 ARM = 1500
 
 
-S, U = "supported", "unsupported"
+S, U, D = "supported", "unsupported", "depth_only"
 
 
 def claims(row):
@@ -92,10 +92,9 @@ def test_cap_needs_two_germline_crossers_beyond_a_somatic_cluster(tmp_path):
     cap = [sc.read("I", "3p", "+", 600, 35), sc.read("I", "3p", "-", 600, 38)]
     row = sc.run()[("I", "3p")]
     assert claims(row) == (S, S) and row["status"] == "proposed" and row["terminal_structure"] == "linear"
-    assert (row["crossing_reads"], row["tract_ended_reads"]) == ("2", "16")
+    assert (row["crossing_reads"], row["tract_ended_reads"]) == ("2", "2")
     assert int(row["tract_repeats"]) >= 30
     assert set(row["cap_reads"].split(",")) == set(cap)
-    assert float(row["expected_support"]) > 0
     kind, rec, span, strand = row["patch_source"].split(":")
     lo, hi = map(int, span.split("-"))
     assert kind == "read" and rec in cap and strand in "+-"
@@ -123,7 +122,7 @@ def test_somatic_cluster_without_crossers_leaves_the_germline_end_undecided(tmp_
     somatic(sc)
     row = sc.run()[("I", "3p")]
     assert claims(row) == (S, "undecided") and row["crossing_reads"] == "0" and row["tract_ended_reads"] == "16"
-    assert row["patch_source"] == "." and "somatic=yes" in row["somatic_cluster"]
+    assert row["patch_source"] == "." and "possible_somatic_break" in row["notes"]
 
 
 def test_5p_mirror_of_cap(tmp_path):
@@ -176,7 +175,7 @@ def test_foldback_molecules_record_inverted_dup(tmp_path):
         sc.add_paf(name, len(seq), 0, ARM, "+", "I", CHROM_LEN - ARM, CHROM_LEN, 60)
         sc.add_paf(name, len(seq), ARM, ARM + inv, "-", "I", CHROM_LEN - inv, CHROM_LEN, 60)
     row = sc.run()[("I", "3p")]
-    assert claims(row) == (S, S) and row["terminal_structure"] == "inverted_dup"
+    assert claims(row) == (S, D) and row["terminal_structure"] == "inverted_dup"
     assert "foldback_reads=2" in row["notes"]
     assert row["patch_source"].startswith("read:fold")
 
@@ -196,7 +195,7 @@ def test_reads_agreeing_on_a_tail_shared_with_another_end_cap_only_their_innermo
     sc.core_depth(20, chrom="II")
     shared_tail_reads(sc, 3)
     rows = sc.run(chroms="I;II")
-    assert claims(rows[("I", "3p")]) == (S, S) and "tail_resembles_another_locus=3" in rows[("I", "3p")]["notes"]
+    assert claims(rows[("I", "3p")]) == (S, D) and "tail_resembles_another_locus=3" in rows[("I", "3p")]["notes"]
     assert rows[("II", "5p")]["telomere"] == "absent" and rows[("II", "5p")]["tract_ended_reads"] == "0"
 
 
@@ -216,7 +215,7 @@ def test_ends_of_one_chromosome_sharing_a_repeat_do_not_share_reads(tmp_path):
         sc.add_paf(f"rep{i}", len(seq), 0, 4500, "+", "I", CHROM_LEN - 4500, CHROM_LEN, 60)
         sc.add_paf(f"rep{i}", len(seq), 3000, 7000, "-", "I", 0, 4000, 60)  # copy of the repeat at the other end
     rows = sc.run()
-    assert claims(rows[("I", "3p")]) == (S, S) and rows[("I", "5p")]["telomere"] == "absent"
+    assert claims(rows[("I", "3p")]) == (S, D) and rows[("I", "5p")]["telomere"] == "absent"
 
 
 def capped_tip(tmp_path, end="3p", repeats=50):
@@ -228,13 +227,13 @@ def capped_tip(tmp_path, end="3p", repeats=50):
 
 
 @pytest.mark.parametrize("end", ["3p", "5p"])
-def test_frozen_tract_with_reads_ending_in_it_is_cap(tmp_path, end):
+def test_frozen_tract_with_reads_ending_in_it_is_supported(tmp_path, end):
     sc = capped_tip(tmp_path, end)
     sc.core_depth(20)
     for strand in "+-":
         sc.read("I", end, strand, 0, 0, arm_bp=5000)
     row = sc.run()[("I", end)]
-    assert claims(row) == (S, S) and row["tract_repeats"] == "50"
+    assert claims(row) == (S, D) and row["tract_repeats"] == "50"
     assert (row["tract_ended_reads"], row["crossing_reads"]) == ("2", "0")
     kind, rec, span, _ = row["patch_source"].split(":")
     lo, hi = map(int, span.split("-"))
@@ -251,7 +250,7 @@ def test_frozen_tract_longer_than_the_aligned_reads_is_supported(tmp_path):
         te = CHROM_LEN - 10200 + 600
         sc.add_paf(f"long{i}", len(seq), 0, 4600, "+", "I", te - 4600, te, 60)
     row = sc.run()[("I", "3p")]
-    assert claims(row) == (S, S) and row["tract_ended_reads"] == "2"
+    assert claims(row) == (S, D) and row["tract_ended_reads"] == "2"
 
 
 def test_frozen_tract_without_reads_is_unsupported(tmp_path):
@@ -370,7 +369,7 @@ def test_patch_prefers_hifi_over_a_longer_ont_tract(tmp_path):
     hifi = {sc.read("I", "3p", "+", 0, 60 + i) for i in range(3)}
     arm = rnd(sc.rng, 10000)
     row = ont_run(sc, tmp_path, {"good": arm + MOTIF * 300, "miscalled": arm + "TTGGGC" * 300})
-    assert claims(row) == (S, S) and row["patch_source"].split(":")[1] in hifi
+    assert claims(row) == (S, D) and row["patch_source"].split(":")[1] in hifi
     # the miscalled tract is neither telomere nor sequence past the end
     assert set(row["cap_reads"].split(",")) == hifi | {"good"}
 
@@ -403,15 +402,14 @@ def test_reads_continuing_past_a_unitig_tract_contradict_the_end(tmp_path):
     assert claims(row) == (U, "contradicted")
 
 
-def test_cap_without_somatic_cluster_counts_distinct_cap_molecules_as_crossing(tmp_path):
+def test_low_depth_without_reads_through_a_break_is_depth_only(tmp_path):
     sc = Scenario(tmp_path)
     sc.core_depth(20)
     sc.read("I", "3p", "+", 400, 35)
     sc.read("I", "3p", "-", 400, 36)
     sc.read("I", "3p", "+", 400, 37)
     row = sc.run()[("I", "3p")]
-    assert claims(row) == (S, S) and row["crossing_reads"] == "3" and row["expected_support"] == "."
-    assert "independent_cap_molecules" in row["notes"]
+    assert claims(row) == (S, D) and row["tract_ended_reads"] == "3"
 
 
 def test_large_telomere_cluster_at_germline_depth_is_not_a_somatic_break(tmp_path):
@@ -420,7 +418,7 @@ def test_large_telomere_cluster_at_germline_depth_is_not_a_somatic_break(tmp_pat
     for i in range(16):  # well covered germline end: many reads, but far below chromosome depth
         sc.read("I", "3p", "+", 400, 40 + i)
     row = sc.run()[("I", "3p")]
-    assert claims(row) == (S, S) and "somatic=no" in row["somatic_cluster"]
+    assert claims(row) == (S, D)
 
 
 # --- arm link
@@ -447,7 +445,7 @@ def linked_arm(tmp_path):
 
 def test_reads_with_unique_sequence_on_both_sides_link_the_tip_to_the_core(tmp_path):
     row = linked_arm(tmp_path).run()[("I", "3p")]
-    assert claims(row) == (S, S) and row["arm_link"] == "linked" and row["resolves_with"] == "."
+    assert claims(row) == (S, D) and row["arm_link"] == "linked" and row["resolves_with"] == "germline_enriched_reads"
 
 
 def test_real_telomere_behind_a_repeat_longer_than_the_reads_is_blocked(tmp_path):
@@ -455,7 +453,7 @@ def test_real_telomere_behind_a_repeat_longer_than_the_reads_is_blocked(tmp_path
     seq, unit = sc.assembly["I"], rnd(sc.rng, 500)
     sc.assembly["I"] = seq[:170000] + unit * 40 + seq[190000:]  # 20 kb array; reads still map across it end to end
     row = sc.run()[("I", "3p")]
-    assert claims(row) == (S, S) and row["arm_link"] == "blocked" and row["resolves_with"] == "longer_reads"
+    assert claims(row) == (S, D) and row["arm_link"] == "blocked" and row["resolves_with"] == "longer_reads,germline_enriched_reads"
 
 
 def test_uncovered_unique_sequence_is_too_few_not_blocked(tmp_path):
@@ -464,7 +462,7 @@ def test_uncovered_unique_sequence_is_too_few_not_blocked(tmp_path):
     tile(sc, start=182000)
     telomere_end(sc)
     row = sc.run()[("I", "3p")]
-    assert row["arm_link"] == "too_few" and row["resolves_with"] == "more_coverage"
+    assert row["arm_link"] == "too_few" and row["resolves_with"] == "germline_enriched_reads,more_coverage"
 
 
 def test_reads_leaving_the_path_at_one_point_conflict(tmp_path):
@@ -476,7 +474,7 @@ def test_reads_leaving_the_path_at_one_point_conflict(tmp_path):
     for i in range(5):  # come from the core, stop at 176 kb, 4 kb of other sequence follows
         sc.add_paf(f"leave{i}", 14000, 0, 10000, "+", "I", 166000, 176000, 60)
     row = sc.run()[("I", "3p")]
-    assert row["arm_link"] == "conflicting" and row["resolves_with"] == "hi_c"
+    assert row["arm_link"] == "conflicting" and row["resolves_with"] == "germline_enriched_reads,hi_c"
 
 
 def test_somatic_break_on_the_path_is_not_a_conflict(tmp_path):
@@ -498,7 +496,7 @@ def test_telomere_molecules_that_align_better_elsewhere_conflict(tmp_path):
         sc.add_paf(f"m{i}", 12240, 0, 3000, "+", "I", CHROM_LEN - 3000, CHROM_LEN, 60)
         sc.add_paf(f"m{i}", 12240, 3000, 12000, "+", "II", 150000, 159000, 60)
     row = sc.run(chroms="I;II")[("I", "3p")]
-    assert claims(row) == (S, S) and row["arm_link"] == "conflicting"
+    assert claims(row) == (S, D) and row["arm_link"] == "conflicting"
 
 
 def test_link_works_on_the_5p_end(tmp_path):
@@ -508,4 +506,50 @@ def test_link_works_on_the_5p_end(tmp_path):
     for i in range(3):
         sc.read("I", "5p", "+-"[i % 2], 400, 40, arm_bp=8000)
     row = sc.run()[("I", "5p")]
-    assert claims(row) == (S, S) and row["arm_link"] == "linked"
+    assert claims(row) == (S, D) and row["arm_link"] == "linked"
+
+
+# --- germline end: reads through the nearest break, and depth up to it
+
+def break_inside(sc, healed, through, at=12000):
+    """`healed` reads turning into telomere `at` bp inside the 3p tip, `through` reads running past it to telomere at the tip."""
+    for i in range(healed):
+        sc.reads[f"healed{i}"] = rnd(sc.rng, 9000) + MOTIF * 60
+        sc.add_paf(f"healed{i}", 9360, 0, 9000, "+", "I", CHROM_LEN - at - 9000, CHROM_LEN - at, 60)
+    for i in range(through):
+        sc.read("I", "3p", "+", 0, 50, arm_bp=at + 3000)
+
+
+def test_reads_through_a_break_further_in_than_the_tip_window_support_the_germline_end(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.core_depth(40, edge=0)  # depth alone would say somatic break
+    break_inside(sc, healed=60, through=20)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, S) and row["crossing_reads"] == "20"
+
+
+def test_a_break_that_most_reads_run_through_does_not_support_the_germline_end(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.core_depth(40, edge=0)
+    break_inside(sc, healed=20, through=16)
+    assert claims(sc.run()[("I", "3p")]) == (S, "undecided")
+
+
+def test_reads_that_start_outside_the_break_do_not_count_as_running_through_it(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.core_depth(40, edge=0)
+    break_inside(sc, healed=60, through=0)
+    for _ in range(4):
+        sc.read("I", "3p", "+", 0, 50, arm_bp=8000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, "undecided") and row["crossing_reads"] == "0"
+
+
+def test_depth_window_stops_at_the_next_break(tmp_path):
+    sc = Scenario(tmp_path)
+    sc.core_depth(60, edge=13000)  # retained core starts 13 kb inside the tip, within the default 10-20 kb window
+    break_inside(sc, healed=60, through=0, at=13000)
+    for i in range(4):
+        sc.read("I", "3p", "+", 0, 50 + i, arm_bp=9000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, D) and "break_inside=13000" in row["notes"]
