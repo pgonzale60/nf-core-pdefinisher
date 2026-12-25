@@ -9,11 +9,14 @@ telomere      Do reads carry telomere at the outermost site?
   unsupported  a tract exists on the input tip, on one molecule, on a unitig or below min_tract_repeats only
   absent       no tract
 germline_end  Does the germline chromosome end at that site?
-  supported    >= min_reads_beyond_somatic molecules pass the nearest somatic break and end in telomere, or depth just
-               inside the site is below somatic_depth_ratio of the chromosome median
+  supported    >= min_reads_beyond_somatic telomere molecules run through the nearest somatic break inside the site, and they
+               are fewer than somatic_depth_ratio of the reads healed there: most chromosome copies end at the break, a
+               minority runs on to the telomere
+  depth_only   no such molecules, but depth inside the site, up to that break, is below somatic_depth_ratio of the
+               chromosome median. A second break inside eliminated DNA looks the same.
   contradicted >= min_reads_beyond_somatic molecules continue past the site
-  undecided    anything else, including a possible somatic break. A somatic break is a cluster of
-               >= somatic_cluster_min_reads tract-ended reads whose proximal depth is not germline-only.
+  undecided    anything else, including a possible somatic break. A somatic break is a site where
+               >= somatic_cluster_min_reads reads turn into telomere.
 arm_link      Do reads tie the tip to the core of this chromosome? At every link_step_bp from the site (or the input tip) to
               link_past_core_bp inside the core, molecules with >= min_flank_bp of unique sequence on both sides are counted
               (the tip side is free for molecules that start at the tip). The core starts where uniquely mapped depth reaches
@@ -44,10 +47,10 @@ from pathlib import Path
 
 LEDGER_FIELDS = [
     "sample", "chrom", "end", "telomere", "germline_end", "arm_link", "resolves_with", "terminal_structure", "cap_reads",
-    "tract_repeats", "flank_anchor", "somatic_cluster", "graph_support", "method", "commands", "status", "notes",
-    "patch_source", "crossing_reads", "tract_ended_reads", "expected_support",
+    "tract_repeats", "flank_anchor", "outermost_site", "graph_support", "method", "commands", "status", "notes",
+    "patch_source", "crossing_reads", "tract_ended_reads",
 ]
-METHOD = "pde_end_ledger/three_answers_v1"
+METHOD = "pde_end_ledger/three_answers_v2"
 COMP = str.maketrans("ACGTN", "TGCAN")
 
 
@@ -319,25 +322,6 @@ def cluster_by_cut(mols, window):
     return clusters
 
 
-def arm_depth(alns_by_chrom, chrom, tlen, end, site, policy):
-    """Mean molecule depth in the arm window proximal to the anchor of the site."""
-    w = policy["arm_coverage_window_bp"]
-    if end == "3p":
-        hi_c = min(tlen, tlen + site) - policy["min_flank_bp"]
-        lo_c = hi_c - w
-    else:
-        lo_c = max(0, -site) + policy["min_flank_bp"]
-        hi_c = lo_c + w
-    lo_c, hi_c = max(lo_c, 0), min(hi_c, tlen)
-    if hi_c <= lo_c:
-        return None
-    total = 0
-    for a in alns_by_chrom.get(chrom, ()):
-        if a.mapq >= policy["min_mapq"]:
-            total += max(0, min(a.te, hi_c) - max(a.ts, lo_c))
-    return total / (hi_c - lo_c)
-
-
 def depth_bins(alns, tlen, bin_bp):
     """Mean depth per bin over the chromosome. Every MAPQ counts, so a repeat is not mistaken for low depth."""
     bases = [0] * ((tlen + bin_bp - 1) // bin_bp)
@@ -353,31 +337,60 @@ def median(xs):
     return None if not xs else xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
 
 
-def germline_depth(ctx, chrom, tlen, end, site):
-    """(True if depth proximal to the site is germline-only, note).
+def healed_sites(ctx, chrom, tlen, end):
+    """[(distance from the tip, reads)] of the sites on this arm where >= somatic_cluster_min_reads reads turn into telomere."""
+    p, key = ctx["policy"], (chrom, end)
+    if key not in ctx["healed"]:
+        at = defaultdict(set)
+        for a in ctx["pooled_alns"].get(chrom, ()):
+            seq = ctx["seqs"].get(a.q)
+            if seq is None or a.mapq < p["min_mapq"] or a.alnlen < p["min_flank_bp"] or -tip_distance(a, end) > tlen / 2:
+                continue
+            clip = seq[a.qe:] if outward_dir(a, end) == 1 else revcomp(seq[:a.qs])
+            tract = ctx["finder"].terminal_tract(clip) if clip else None
+            if tract and tract[0] <= p["cluster_window_bp"] and tract[2] >= p["min_tract_repeats"]:
+                at[-tip_distance(a, end)].add(a.q)
+        sites = []
+        for d in sorted(at):
+            if sites and d - sites[-1][1] <= p["cluster_window_bp"]:
+                sites[-1][1] = d
+                sites[-1][2] |= at[d]
+            else:
+                sites.append([d, d, set(at[d])])
+        ctx["healed"][key] = [((lo + hi) // 2, len(names)) for lo, hi, names in sites if len(names) >= p["somatic_cluster_min_reads"]]
+    return ctx["healed"][key]
 
-    A somatic break has retained, full-depth sequence just inside it; a germline end has germline-restricted
-    sequence there. The window starts inside the site because depth falls towards any molecule end.
-    """
+
+def germline_evidence(ctx, chrom, tlen, end, site, telomere_mols):
+    """(supported | depth_only | undecided, note, reads healed at the nearest break inside the site, molecules through it)."""
     p = ctx["policy"]
     b = p["depth_bin_bp"]
+    at = -site
+    inner = next((s for s in healed_sites(ctx, chrom, tlen, end) if s[0] >= at + p["crossing_min_beyond_bp"]), None)
+    healed, passing, note = 0, 0, ""
+    if inner:
+        healed = inner[1]
+        passing = sum(1 for m in telomere_mols
+                      if (m.aln.te if end == "5p" else m.aln.tlen - m.aln.ts) >= inner[0] + p["min_flank_bp"])
+        note = f"break_inside={inner[0]};healed={healed};telomere_molecules_through_it={passing}"
+        if p["min_reads_beyond_somatic"] <= passing < p["somatic_depth_ratio"] * healed:
+            return "supported", note, healed, passing
     if chrom not in ctx["depth"]:
         ctx["depth"][chrom] = depth_bins(ctx["pooled_alns"].get(chrom, ()), tlen, b)
     bins = ctx["depth"][chrom]
+    # depth falls towards any molecule end, so the window starts inside the site; past the next break it is the retained core
     near, far = p["site_depth_window_start_bp"], p["site_depth_window_end_bp"]
-    lo, hi = (tlen + site - far, tlen + site - near) if end == "3p" else (-site + near, -site + far)
-    window = bins[max(lo, 0) // b:max(min(hi, tlen), 0) // b]
+    if inner:
+        far = min(far, inner[0] - at)
+    lo, hi = max(at + near, 0), min(at + far, tlen)
     chrom_depth = median(bins)
-    if not window or not chrom_depth:
-        return False, "site_depth=NA"
+    note += ";" if note else ""
+    if hi - lo < p["site_depth_window_min_bp"] or not chrom_depth:
+        return "undecided", note + "site_depth=NA", healed, passing
+    window = bins[lo // b:hi // b] if end == "5p" else bins[(tlen - hi) // b:(tlen - lo) // b]
     depth = sum(window) / len(window)
-    return depth < p["somatic_depth_ratio"] * chrom_depth, f"site_depth={depth:.1f};chrom_depth={chrom_depth:.1f}"
-
-
-def frac_long(lengths, needed):
-    if not lengths:
-        return None
-    return sum(1 for x in lengths if x >= needed) / len(lengths)
+    low = depth < p["somatic_depth_ratio"] * chrom_depth
+    return "depth_only" if low else "undecided", f"{note}site_depth={depth:.1f};chrom_depth={chrom_depth:.1f}", healed, passing
 
 
 def fmt_slice(kind, rec, lo, hi, strand):
@@ -408,8 +421,8 @@ def blank_row(sample, chrom, end, commands):
     return {
         "sample": sample, "chrom": chrom, "end": end, "telomere": "absent", "germline_end": "undecided", "arm_link": "too_few",
         "resolves_with": ".", "terminal_structure": ".", "cap_reads": ".", "tract_repeats": ".", "flank_anchor": ".",
-        "somatic_cluster": ".", "graph_support": ".", "method": METHOD, "commands": commands, "status": "proposed",
-        "notes": ".", "patch_source": ".", "crossing_reads": 0, "tract_ended_reads": 0, "expected_support": ".",
+        "outermost_site": ".", "graph_support": ".", "method": METHOD, "commands": commands, "status": "proposed",
+        "notes": ".", "patch_source": ".", "crossing_reads": 0, "tract_ended_reads": 0,
     }
 
 
@@ -464,7 +477,8 @@ def end_evidence(ctx, chrom, end):
     if ft:
         units, lo, hi = ft
         supporting, continuing = frozen_tip_evidence(read_mols, inner, end, p, ctx["finder"].period)
-        germline, depth_note = germline_depth(ctx, chrom, tlen, end, inner)
+        germline, germline_note, _healed, _passing = germline_evidence(
+            ctx, chrom, tlen, end, inner, [m for m in read_mols if m.name in supporting])
         telomere = "supported" if len(supporting) >= p["min_cap_molecules"] else "unsupported"
         germline_end = "undecided"
         if len(continuing) >= p["min_reads_beyond_somatic"]:
@@ -473,16 +487,15 @@ def end_evidence(ctx, chrom, end):
             why = "input_tract_without_read_support"
         elif telomere == "unsupported":
             why = "single_telomere_molecule"
-        elif not germline:
-            why = f"possible_somatic_break;{depth_note}"
         else:
-            germline_end, why = "supported", f"input_tract_with_read_support;{depth_note}"
+            germline_end = germline
+            why = ("possible_somatic_break;" if germline == "undecided" else "input_tract_with_read_support;") + germline_note
         patch = fmt_slice("frozen", chrom, max(0, lo - (p["min_flank_bp"] if end == "3p" else 0)),
                           min(tlen, hi + (p["min_flank_bp"] if end == "5p" else 0)), "+")
         row.update(
             telomere=telomere, germline_end=germline_end, terminal_structure="linear", cap_reads=chrom, tract_repeats=units,
             flank_anchor=f"{chrom}:{lo}-{hi};frozen_tip", notes=why,
-            patch_source=patch if telomere == germline_end == "supported" else ".", crossing_reads=len(continuing),
+            patch_source=patch if telomere == "supported" and germline_end in ("supported", "depth_only") else ".", crossing_reads=len(continuing),
             tract_ended_reads=len(supporting),
         )
         return row, inner, [m for m in read_mols if m.name in supporting]
@@ -495,11 +508,8 @@ def end_evidence(ctx, chrom, end):
     def position(c):
         return round(sum(m.cut for m in c) / len(c))
 
-    def is_somatic(c):
-        return len(c) >= p["somatic_cluster_min_reads"] and not germline_depth(ctx, chrom, tlen, end, position(c))[0]
-
     def cluster_note(c, extra=""):
-        return f"pos={position(c)};reads={len(c)};somatic={'yes' if is_somatic(c) else 'no'}{extra}"
+        return f"pos={position(c)};reads={len(c)}{extra}"
 
     telomere, germline_end = "absent", "undecided"
     patch_mol, patch_text, site, site_mols = None, ".", None, []
@@ -510,33 +520,21 @@ def end_evidence(ctx, chrom, end):
         kids = {m.name for m in K}
         kq = [m for m in K if m.repeats >= p["min_tract_repeats"]]
         telomere = "supported" if len(kq) >= p["min_cap_molecules"] else "unsupported"
-        somatic = [c for c in clusters if c[0].cut <= K[-1].cut and is_somatic(c)]
-        S = somatic[-1] if somatic else None
-        cS = position(S) if S else None
         beyond_K = {m.name for m in read_mols if m.name not in kids and m.ext >= site + beyond}
-        # without a somatic cluster the independent telomere molecules (distinct reads) are the crossing support
-        crossers = {m.name for m in read_mols if m.ext >= cS + beyond} if S else set()
-        row["crossing_reads"], row["tract_ended_reads"] = (len(crossers), len(S)) if S else (len(kq), len(K))
-        row["somatic_cluster"] = cluster_note(S if S else K, f";beyond={len(crossers)}")
+        germline, germline_note, healed, passing = germline_evidence(ctx, chrom, tlen, end, site, kq)
+        row["crossing_reads"], row["tract_ended_reads"] = passing, len(K)
         candidate = False
-        if S is K:
-            notes.append(f"somatic_cluster_is_outermost;beyond={len(beyond_K)}")
-        elif len(beyond_K) >= p["min_reads_beyond_somatic"]:
+        if len(beyond_K) >= p["min_reads_beyond_somatic"]:
             germline_end = "contradicted"
             notes.append(f"{len(beyond_K)}_reads_continue_past_site")
-        else:
+        elif telomere == "unsupported":
             candidate = True
-            if telomere == "unsupported":
-                notes.append("single_telomere_molecule")
-            elif S:
-                germline_end = "supported"
-            else:
-                germline, depth_note = germline_depth(ctx, chrom, tlen, end, site)
-                notes += [depth_note, "crossing_reads=independent_cap_molecules(no_somatic_cluster)"]
-                if germline:
-                    germline_end = "supported"
-                else:
-                    notes.append("possible_somatic_break")
+            notes.append("single_telomere_molecule")
+        else:
+            germline_end = germline
+            candidate = germline != "undecided" or len(K) < p["somatic_cluster_min_reads"]
+            notes += [germline_note] + (["possible_somatic_break"] if germline == "undecided" else [])
+        row["outermost_site"] = cluster_note(K)
         if candidate:
             patch_mol = max(kq, key=lambda m: (m.source != "ont", m.repeats, m.aln.alnlen))
             row["cap_reads"] = list_ids(kids, p["max_listed_reads"])
@@ -551,17 +549,11 @@ def end_evidence(ctx, chrom, end):
                 notes.append(f"tail_resembles_another_locus={shared}")
             patch_text = fmt_slice("read", patch_mol.name, *patch_mol.slice, patch_mol.aln.strand)
             row["terminal_structure"] = structure
-        depth = arm_depth(ctx["pooled_alns"], chrom, tlen, end, cS if S else site, p)
-        if S and depth is not None:
-            needed = (site - cS) + p["min_flank_bp"] if candidate else p["min_flank_bp"]
-            fl = frac_long(ctx["lengths"], needed)
-            if fl is not None:
-                row["expected_support"] = f"{depth * fl * len(crossers) / (len(crossers) + len(S)):.3f}"
     elif clusters:
         telomere = "unsupported"
         notes.append(f"tract_below_{p['min_tract_repeats']}_repeats")
         site, site_mols = max(m.cut for m in clusters[-1]), clusters[-1]
-        row["somatic_cluster"] = cluster_note(clusters[-1])
+        row["outermost_site"] = cluster_note(clusters[-1])
         row["tract_ended_reads"] = len(clusters[-1])
 
     # unitigs carrying the tract
@@ -780,7 +772,7 @@ def resolves_with(row):
     out = []
     if row["telomere"] != "supported" or row["germline_end"] == "contradicted" or row["arm_link"] == "blocked":
         out.append("longer_reads")
-    if row["telomere"] == "supported" and row["germline_end"] == "undecided":
+    if row["telomere"] == "supported" and row["germline_end"] in ("undecided", "depth_only"):
         out.append("germline_enriched_reads")
     if row["arm_link"] == "conflicting":
         out.append("hi_c")
@@ -843,8 +835,8 @@ def build_context(args):
         seqs.update(read_sequences(path))
     ctx = {
         "policy": policy, "sample": args.sample, "assembly": assembly, "finder": TractFinder(args.telomere_repeat, policy),
-        "read_alns": read_alns, "pooled_alns": pooled, "seqs": seqs, "lengths": list(lengths),
-        "commands": args.commands, "unitig_alns": None, "depth": {}, "unique_depth": {},
+        "read_alns": read_alns, "pooled_alns": pooled, "seqs": seqs,
+        "commands": args.commands, "unitig_alns": None, "depth": {}, "unique_depth": {}, "healed": {},
         "long_read": sorted(lengths)[int(0.999 * (len(lengths) - 1))] if lengths else 0,
     }
     if args.unitig_paf:

@@ -54,7 +54,7 @@ def score(pred, truth):
         for column in COLUMNS:
             group = "accepted" if accepted(t) else "excluded"
             counts[(column, group, expected(t, column) if accepted(t) else "unknown", p[column] if p else "missing")] += 1
-        if p and not accepted(t) and p["telomere"] == p["germline_end"] == "supported":
+        if p and not accepted(t) and p["telomere"] == "supported" and p["germline_end"] in ("supported", "depth_only"):
             claims.append((*key, p["arm_link"], p["notes"]))
     both = [(accepted(t), pred[k]) for k, t in truth.items() if k in pred]
     return {
