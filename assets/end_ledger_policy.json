@@ -17,6 +17,7 @@
     "intervening_min_bp": 200,
     "foldback_window_bp": 20000,
     "foldback_min_clip_fraction": 0.5,
+    "outer_shared_min_fraction": 0.5,
     "frozen_tip_scan_bp": 50000,
     "frozen_tip_max_offset_bp": 50,
     "max_listed_reads": 50,

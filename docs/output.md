@@ -21,9 +21,10 @@ The workflow publishes evidence under `--outdir`. It never writes a FASTA or AGP
 
 Reads that continue past a site are sorted before they count against it:
 
-- **Fold-back reads** (no telomere, clip realigning to the same place on the opposite strand) that turn at scattered positions are library artefacts and are not counted: `foldback_reads_not_continuing`. Reads that turn at the same position still count, as a real inverted repeat would make them: `foldback_reads_sharing_a_turn`.
-- **Reads of another end** (a longer, uniquely anchored alignment reaching another chromosome end, with the segment here on its outward side) are not counted: `reads_of_other_end`.
+- **Fold-back reads** (no telomere, clip realigning to the same place on the opposite strand) that are symmetric about their turn are library artefacts and are not counted: `foldback_reads_not_continuing`. Asymmetric ones still count.
+- **Reads of another end** (a longer, uniquely anchored alignment reaching another chromosome end, with the segment here on its outward side; or shared outer sequence, below) are not counted: `reads_of_other_end`.
 - **Outer telomere**: if the input tip ends in telomere and at least two of the remaining reads reach a second telomere at one site further out, the row describes that site (`outermost_site`, `patch_source`), and `notes` says `input_telomere_is_break` with the distance in `beyond_input_telomere`.
+- **Shared outer sequence**: when two ends reach outer telomeres through the same sequence, it belongs to the end whose reads run into it from its input telomere. If that does not single one out, neither end is moved and `notes` says `owner_unknown`.
 - All other continuing reads still give `contradicted`; `continuing_reads_at` and `continuing_reads_also_at` in `notes` show where they align.
 
 An end is settled only when the first three are `supported`, `supported` and `linked`. Any other value means the reads do not show it, not that it is false; only `contradicted` and `conflicting` rest on evidence against. `patch_source` names the one read, unitig or input slice that carries the telomere, as `<read|unitig|frozen>:<record_id>:<start>-<end>:<+|->`. The remaining columns give the evidence and `notes` the reasons.

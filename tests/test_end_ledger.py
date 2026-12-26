@@ -637,28 +637,27 @@ def foldback_read(sc, i, back=3000, clip=3000, turn=0):
     sc.add_paf(name, len(seq), 5000 + clip - back, 5000 + clip, "-", "I", te - back, te, 60)
 
 
-@pytest.mark.parametrize("back, expected", [(3000, D), (600, "contradicted")])
-def test_scattered_fold_back_reads_are_not_continuing_reads(tmp_path, back, expected):
-    """A short inverted piece in a long clip leaves most of the clip unexplained."""
+def test_symmetric_fold_back_reads_are_set_aside_even_when_they_turn_at_one_place(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3)
+    for i in range(3):  # both halves reach 5 kb inward of the turn, which is the assembly tip
+        foldback_read(sc, i, back=5000, clip=5000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, D) and row["crossing_reads"] == "0"
+    assert "foldback_reads_not_continuing=3" in row["notes"]
+
+
+def test_asymmetric_fold_back_reads_still_contradict(tmp_path):
+    """The two halves end 2 kb apart on the reference, so the read is not a mirror image about its turn."""
     sc = capped_tip(tmp_path)
     sc.core_depth(20)
     healed_at_input_tip(sc, 3)
     for i in range(3):
-        foldback_read(sc, i, back=back, turn=400 * i)
+        foldback_read(sc, i, back=3000, clip=3000, turn=400 * i)
     row = sc.run()[("I", "3p")]
-    assert claims(row) == (S, expected)
-    assert ("foldback_reads_not_continuing=3" in row["notes"]) == (expected == D)
-
-
-def test_fold_back_reads_turning_at_one_point_still_contradict(tmp_path):
-    sc = capped_tip(tmp_path)
-    sc.core_depth(20)
-    healed_at_input_tip(sc, 3)
-    for i, turn in enumerate((0, 60, 900)):
-        foldback_read(sc, i, turn=turn)
-    row = sc.run()[("I", "3p")]
-    assert claims(row) == (S, "contradicted") and row["crossing_reads"] == "2"
-    assert "foldback_reads_not_continuing=1;foldback_reads_sharing_a_turn=2" in row["notes"]
+    assert claims(row) == (S, "contradicted") and row["crossing_reads"] == "3"
+    assert "foldback_reads_not_continuing" not in row["notes"]
 
 
 def reads_of_other_end(sc, n, home_bp, home_strand="+"):
@@ -710,3 +709,83 @@ def test_reads_mostly_anchored_here_still_contradict_and_report_where_they_align
     row = sc.run(chroms="I;II")[("I", "5p")]
     assert row["germline_end"] == "contradicted" and row["crossing_reads"] == "4"
     assert "continuing_reads_at=I:6000-11000(4);continuing_reads_also_at=II:198000-200000(4)" in row["notes"]
+
+
+def two_capped_tips(tmp_path):
+    sc = Scenario(tmp_path, chroms=("I", "II"))
+    for chrom in ("I", "II"):
+        sc.assembly[chrom] = sc.assembly[chrom][:-300] + MOTIF * 50
+        sc.core_depth(20, chrom=chrom)
+        for i in range(3):
+            sc.read(chrom, "3p", "+-"[i % 2], 0, 0, arm_bp=5000)
+    return sc
+
+
+def reads_into(sc, chrom, new, inward=0, n=2, tag=""):
+    """n reads anchored on `chrom` 3' up to `inward` bp inside the tip, running through `new` into telomere.
+
+    With inward=0 they run into `new` from the input telomere. Otherwise their anchor stops short of it, and the read reaches
+    the same distance past the tip in other sequence before `new`.
+    """
+    for i in range(n):
+        name = f"{chrom}{tag}{i}"
+        seq = rnd(sc.rng, 5000) + rnd(sc.rng, max(inward - 300, 0)) + new + MOTIF * 45
+        sc.reads[name] = seq
+        sc.add_paf(name, len(seq), 0, 5000, "+", chrom, CHROM_LEN - inward - 5000, CHROM_LEN - inward, 60)
+
+
+def test_shared_outer_sequence_goes_to_the_end_whose_reads_run_into_it(tmp_path):
+    sc = two_capped_tips(tmp_path)
+    new = rnd(sc.rng, 6000)
+    reads_into(sc, "I", new)
+    reads_into(sc, "II", new[-3000:], inward=5000)
+    rows = sc.run(chroms="I;II")
+    owner, other = rows[("I", "3p")], rows[("II", "3p")]
+    assert "outer_telomere" in owner["notes"] and owner["patch_source"].startswith("read:I")
+    assert "outer_telomere" not in other["notes"] and other["germline_end"] != "contradicted"
+    assert "reads_of_other_end=I:3p(2)" in other["notes"] and other["patch_source"].startswith(("frozen:II", "."))
+
+
+@pytest.mark.parametrize("inward", [0, 5000])
+def test_shared_outer_sequence_without_one_owner_moves_neither_end(tmp_path, inward):
+    """Both ends' reads run into it from their input telomere, or neither end's do."""
+    sc = two_capped_tips(tmp_path)
+    new = rnd(sc.rng, 6000)
+    reads_into(sc, "I", new, inward=inward)
+    reads_into(sc, "II", new, inward=inward)
+    rows = sc.run(chroms="I;II")
+    for chrom, partner in (("I", "II"), ("II", "I")):
+        row = rows[(chrom, "3p")]
+        assert claims(row) == (S, "contradicted") and row["patch_source"] == "." and "outer_telomere" not in row["notes"]
+        assert f"outer_sequence_shared_with={partner}:3p;owner_unknown;end_not_moved" in row["notes"]
+
+
+def test_ends_with_different_outer_sequence_both_move(tmp_path):
+    sc = two_capped_tips(tmp_path)
+    reads_into(sc, "I", rnd(sc.rng, 6000))
+    reads_into(sc, "II", rnd(sc.rng, 6000))
+    rows = sc.run(chroms="I;II")
+    for chrom in ("I", "II"):
+        row = rows[(chrom, "3p")]
+        assert "outer_telomere" in row["notes"] and row["patch_source"].startswith(f"read:{chrom}")
+
+
+def test_arm_link_of_a_moved_end_starts_at_the_input_telomere(tmp_path):
+    sc = capped_tip(tmp_path, repeats=500)  # 3 kb input telomere
+    tile(sc)
+    healed_at_input_tip(sc, 3)
+    for strand in "+-":
+        outer_read(sc, 6000, strand=strand, arm_bp=14000)
+    row = sc.run()[("I", "3p")]
+    assert "outer_telomere" in row["notes"]
+    weakest = int(row["notes"].split("link:weakest=")[1].split(";")[0])
+    assert weakest >= 3000 + 1000  # points are checked from min_flank_bp inside the input telomere
+
+
+def test_continuing_reads_report_each_locus_they_align_to(tmp_path):
+    sc = two_capped_tips(tmp_path)
+    for i in range(4):
+        at = 10000 if i % 2 else 90000
+        sc.read("I", "3p", "+", 9000, 0, arm_bp=5000, extra=[(12000, 14000, "+", "II", at, at + 2000, 60)])
+    row = sc.run(chroms="I;II")[("I", "3p")]
+    assert "continuing_reads_also_at=II:10000-12000(2),II:90000-92000(2)" in row["notes"]
