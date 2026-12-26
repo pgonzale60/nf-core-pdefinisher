@@ -27,6 +27,21 @@ arm_link      Do reads tie the tip to the core of this chromosome? At every link
   too_few      anything else
 resolves_with names the data that would settle the answers that are not positive.
 
+Reads that continue past a site are sorted before they count against it. A read without telomere whose outward clip realigns
+to the same place on the opposite strand (foldback_min_clip_fraction of the clip) is a fold-back artefact if it is symmetric
+about its turn: the inward ends of the two alignments agree within cluster_window_bp. An asymmetric fold-back still continues.
+A read with a longer uniquely anchored alignment reaching another chromosome end, whose segment here lies outward of that
+alignment, belongs to that end. Neither is a continuing read.
+
+When the input tip ends in telomere and >= min_cap_molecules of the continuing reads end in telomere at one site further out,
+that site is reported as the end and the input telomere is a break. First the sequence between the two telomeres is compared
+with that of the other ends' outer sites. It is shared if the reads of one site hold, in the median, >= outer_shared_min_fraction
+of their link_kmer-mers in the other's reads: reads of one locus at HiFi accuracy (99%) keep about 0.99^31 = 0.73 of their
+31-mers, unrelated sequence keeps almost none, and 0.5 lies between. Shared sequence belongs to the end whose own reads run
+into it from its input telomere (>= min_cap_molecules alignments reaching that telomere); the other end then sets the
+matching reads aside. If both ends or neither have such reads, neither is moved and no patch_source is given.
+notes gives where the remaining continuing reads align.
+
 A read belongs to the end that holds its innermost uniquely placed segment. A tract ends the molecule and holds a run of
 exact units (exact_run_min_units, per source); one without that run (ONT-miscalled telomere, telomere-like repeats) counts
 neither as telomere nor as sequence continuing past the end. Unitigs are supporting evidence only.
@@ -42,7 +57,8 @@ import re
 import sys
 from array import array
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
+from itertools import combinations
 from pathlib import Path
 
 LEDGER_FIELDS = [
@@ -196,9 +212,14 @@ def tip_distance(aln, end):
     return aln.te - aln.tlen if end == "3p" else -aln.ts
 
 
+def inward_end(aln, end):
+    """Distance from the tip of the inward end of the alignment."""
+    return aln.tlen - aln.ts if end == "3p" else aln.te
+
+
 class Molecule:
     """One record's evidence at one end: where its non-telomeric extension stops and any tract after it."""
-    __slots__ = ("name", "source", "aln", "ext", "cut", "repeats", "tract_bp", "foldback", "slice", "anchor_q",
+    __slots__ = ("name", "source", "aln", "ext", "cut", "repeats", "tract_bp", "foldback", "folds_back", "slice", "anchor_q",
                  "tail_elsewhere", "better_elsewhere")
 
     def anchored(self, policy):
@@ -220,6 +241,15 @@ def enters_from_elsewhere(aln, end, records_by_read, policy):
         if other.t != aln.t or tip_distance(other, end) < -other.tlen / 2:
             return True
     return False
+
+
+def covered(spans):
+    """Total length of the union of [lo, hi) spans."""
+    total, reach = 0, 0
+    for lo, hi in sorted(spans):
+        total += max(0, hi - max(lo, reach))
+        reach = max(reach, hi)
+    return total
 
 
 def analyse_record(aln, end, seq, records_by_read, finder, policy, source):
@@ -247,7 +277,8 @@ def analyse_record(aln, end, seq, records_by_read, finder, policy, source):
     mol.tail_elsewhere = False
     mol.better_elsewhere = any(o.t != aln.t and o.mapq >= policy["min_mapq"] and o.alnlen > aln.alnlen for o in interv)
     mol.anchor_q = q_out
-    chimeric_off = None
+    chimeric_off, folded, mirrored = None, [], []
+    clip_lo, clip_hi = (aln.qe, aln.qlen) if d == 1 else (0, aln.qs)
     for other in sorted(interv, key=lambda o: abs((o.qs if d == 1 else o.qe) - q_out)):
         near = (
             other.t == aln.t and other.strand != aln.strand
@@ -255,9 +286,16 @@ def analyse_record(aln, end, seq, records_by_read, finder, policy, source):
         )
         if near:
             mol.foldback = True
+            folded.append((max(clip_lo, other.qs), min(clip_hi, other.qe)))
+            mirrored.append(other)
         else:
             off = (other.qs - q_out) if d == 1 else (q_out - other.qe)
             chimeric_off = off if chimeric_off is None else min(chimeric_off, off)
+    mol.folds_back = (
+        bool(folded)
+        and covered(folded) >= policy["foldback_min_clip_fraction"] * clip_len
+        and abs(max(inward_end(o, end) for o in mirrored) - inward_end(aln, end)) <= policy["cluster_window_bp"]
+    )
     limit = clip_len if chimeric_off is None else max(chimeric_off, 0)
     mol.ext = a_end + limit
     tract = None
@@ -361,12 +399,20 @@ def healed_sites(ctx, chrom, tlen, end):
     return ctx["healed"][key]
 
 
-def germline_evidence(ctx, chrom, tlen, end, site, telomere_mols):
-    """(supported | depth_only | undecided, note, reads healed at the nearest break inside the site, molecules through it)."""
+def germline_evidence(ctx, chrom, tlen, end, site, telomere_mols, input_break=None):
+    """(supported | depth_only | undecided, note, reads healed at the nearest break inside the site, molecules through it).
+
+    input_break (distance from the tip, reads ending there) is the input telomere when the site lies beyond it.
+    """
     p = ctx["policy"]
     b = p["depth_bin_bp"]
     at = -site
-    inner = next((s for s in healed_sites(ctx, chrom, tlen, end) if s[0] >= at + p["crossing_min_beyond_bp"]), None)
+    sites = healed_sites(ctx, chrom, tlen, end)
+    if input_break and input_break[1] >= p["somatic_cluster_min_reads"]:
+        same = [s for s in sites if abs(s[0] - input_break[0]) <= p["cluster_window_bp"]]
+        merged = (input_break[0], max(input_break[1], *(s[1] for s in same))) if same else input_break
+        sites = sorted([s for s in sites if s not in same] + [merged])
+    inner = next((s for s in sites if s[0] >= at + p["crossing_min_beyond_bp"]), None)
     healed, passing, note = 0, 0, ""
     if inner:
         healed = inner[1]
@@ -461,22 +507,204 @@ def frozen_tip_evidence(mols, inner, end, policy, period):
     return supporting, continuing
 
 
-def end_evidence(ctx, chrom, end):
-    """(ledger row without arm_link, site in outward coordinates or None, telomere molecules at the site)."""
+def cluster_position(c):
+    return round(sum(m.cut for m in c) / len(c))
+
+
+def cluster_note(c):
+    return f"pos={cluster_position(c)};reads={len(c)}"
+
+
+def other_end(ctx, mol, end):
+    """'chrom:end' of another chromosome end this read belongs to, or None.
+
+    The read has a uniquely anchored alignment there that is longer than its anchor here, and the segment here lies
+    outward of it: that end then holds the read's innermost unique segment.
+    """
+    p, aln = ctx["policy"], mol.aln
+    homes = []
+    for o in ctx["read_alns"][mol.source][1][mol.name]:
+        if o.mapq < p["min_mapq"] or o.alnlen <= aln.alnlen or o.t not in ctx["chroms"]:
+            continue
+        for tip, at_tip in (("5p", o.ts <= p["tip_window_bp"]), ("3p", o.te >= o.tlen - p["tip_window_bp"])):
+            if not at_tip or (o.t, tip) == (aln.t, end):
+                continue
+            overlap = o.qe - aln.qs if outward_dir(o, tip) == 1 else aln.qe - o.qs
+            if overlap < p["intervening_min_bp"]:
+                homes.append((o.alnlen, f"{o.t}:{tip}"))
+    return max(homes)[1] if homes else None
+
+
+def sort_continuing(ctx, mols, end):
+    """(molecules that do continue along this end, notes on the ones set aside)."""
+    kept, folds, away = [], 0, Counter()
+    for m in mols:
+        if m.folds_back and not m.repeats:
+            folds += 1
+        elif home := other_end(ctx, m, end):
+            away[home] += 1
+        else:
+            kept.append(m)
+    notes = [f"foldback_reads_not_continuing={folds}"] if folds else []
+    if away:
+        notes.append(away_note(away))
+    return kept, notes
+
+
+def away_note(away):
+    return "reads_of_other_end=" + ",".join(f"{k}({n})" for k, n in sorted(away.items()))
+
+
+def loci(alns, gap):
+    """'chrom:start-end(reads)' for each cluster of alignments less than `gap` apart, median coordinates, most reads first."""
+    groups, reach = [], 0
+    for a in sorted(alns, key=lambda a: (a.t, a.ts)):
+        if not groups or a.t != groups[-1][0].t or a.ts > reach + gap:
+            groups.append([])
+            reach = a.te
+        groups[-1].append(a)
+        reach = max(reach, a.te)
+    counted = [(len({a.q for a in g}), g) for g in groups]
+    return ",".join(
+        f"{g[0].t}:{round(median([a.ts for a in g]))}-{round(median([a.te for a in g]))}({n})"
+        for n, g in sorted(counted, key=lambda x: -x[0])
+    )
+
+
+def locus_notes(ctx, mols):
+    """Where continuing reads align: their anchors at this end, and their other uniquely anchored alignments."""
+    if not mols:
+        return []
+    p = ctx["policy"]
+    elsewhere = [
+        o
+        for m in mols
+        for o in ctx["read_alns"][m.source][1][m.name]
+        if o is not m.aln and o.mapq >= p["min_mapq"] and o.alnlen >= p["min_flank_bp"]
+    ]
+    notes = [f"continuing_reads_at={loci([m.aln for m in mols], p['cluster_window_bp'])}"]
+    if elsewhere:
+        notes.append(f"continuing_reads_also_at={loci(elsewhere, p['cluster_window_bp'])}")
+    return notes
+
+
+# --- outer telomeres and which end owns their sequence -------------------------------------------
+
+def beyond_input_telomere(ctx, m, end, inner):
+    """k-mers of the read, oriented outward, from the input telomere to where its extension stops, or None."""
+    seq = ctx["seqs"].get(m.name)
+    if seq is None:
+        return None
+    a, k = m.aln, ctx["policy"]["link_kmer"]
+    if outward_dir(a, end) == 1:
+        edge = a.qe
+    else:
+        seq, edge = revcomp(seq), a.qlen - a.qs
+    reach = tip_distance(a, end)
+    seg = seq[max(0, edge + inner - reach) : max(0, edge + m.ext - reach)]
+    return {seg[i : i + k] for i in range(len(seg) - k + 1)} or None
+
+
+def shared_fraction(kmers, other):
+    return len(kmers & other) / len(kmers)
+
+
+def frozen_end(ctx, chrom, end, read_mols, ft, inner):
+    """Reads at an input telomere sorted into supporting and continuing ones, with notes on those set aside."""
+    supporting, passed = frozen_tip_evidence(read_mols, inner, end, ctx["policy"], ctx["finder"].period)
+    kept, aside = sort_continuing(ctx, [m for m in read_mols if m.name in passed], end)
+    return {"inner": inner, "supporting": supporting, "kept": kept, "notes": aside, "unknown": []}
+
+
+def outer_cluster(ctx, state):
+    """The outermost site beyond the input telomere where >= min_cap_molecules continuing reads end in telomere, or None."""
+    p = ctx["policy"]
+    outer = [m for m in state["kept"] if m.repeats >= p["min_tract_repeats"] and m.cut >= p["crossing_min_beyond_bp"]]
+    clusters = [c for c in cluster_by_cut(outer, p["cluster_window_bp"]) if len(c) >= p["min_cap_molecules"]]
+    return clusters[-1] if clusters else None
+
+
+def assign_outer_sequence(ctx, states):
+    """Give outer sequence shared between ends to the end whose reads run into it from its input telomere.
+
+    states {(chrom, end): frozen_end()}; the other end loses the matching reads. Where ownership cannot be told, both
+    ends get the other's name in "unknown".
+    """
+    p = ctx["policy"]
+    threshold = p["outer_shared_min_fraction"]
+    changed = True
+    while changed:
+        changed = False
+        sites = {}
+        for key, state in states.items():
+            cluster = outer_cluster(ctx, state)
+            kmers = [k for m in cluster or () if (k := beyond_input_telomere(ctx, m, key[1], state["inner"]))]
+            if kmers:
+                reaching = sum(tip_distance(m.aln, key[1]) >= state["inner"] - p["cluster_window_bp"] for m in cluster)
+                sites[key] = (kmers, set().union(*kmers), reaching >= p["min_cap_molecules"])
+            state["unknown"] = []
+        for one, two in combinations(sites, 2):
+            if max(
+                median([shared_fraction(k, sites[b][1]) for k in sites[a][0]]) for a, b in ((one, two), (two, one))
+            ) < threshold:
+                continue
+            if sites[one][2] == sites[two][2]:
+                states[one]["unknown"].append(two)
+                states[two]["unknown"].append(one)
+                continue
+            owner, other = (one, two) if sites[one][2] else (two, one)
+            state = states[other]
+            kept = [
+                m
+                for m in state["kept"]
+                if not (k := beyond_input_telomere(ctx, m, other[1], state["inner"]))
+                or shared_fraction(k, sites[owner][1]) < threshold
+            ]
+            if len(kept) < len(state["kept"]):
+                name = f"{owner[0]}:{owner[1]}"
+                state["notes"].append(away_note({name: len(state["kept"]) - len(kept)}))
+                state["kept"], changed = kept, True
+                break
+
+
+def end_reads(ctx, chrom, end):
+    """(one Molecule per read at this end, input tract or None, outward coordinate where that tract starts)."""
+    p, seq = ctx["policy"], ctx["assembly"][chrom]
+    tlen = len(seq)
+    ft = frozen_tip(seq, end, ctx["finder"], p)
+    inner = (ft[1] - tlen if end == "3p" else -ft[2]) if ft else 0
+    read_mols = []
+    for label, (alns_by_chrom, by_read) in ctx["read_alns"].items():
+        read_mols += best_molecules(
+            alns_by_chrom, chrom, tlen, end, ctx["seqs"], by_read, ctx["finder"], p, label, -inner
+        )
+    return read_mols, ft, inner
+
+
+def end_evidence(ctx, chrom, end, read_mols, ft, inner, state):
+    """(ledger row without arm_link, site in outward coordinates or None, telomere molecules at the site).
+
+    state is frozen_end() after assign_outer_sequence(), or None when the input tip has no telomere. For a site beyond an
+    input telomere the returned coordinate is that telomere's, where the path in the assembly ends.
+    """
     p, sample = ctx["policy"], ctx["sample"]
     seq = ctx["assembly"][chrom]
     tlen = len(seq)
     row = blank_row(sample, chrom, end, ctx["commands"])
     notes = []
 
-    ft = frozen_tip(seq, end, ctx["finder"], p)
-    inner = (ft[1] - tlen if end == "3p" else -ft[2]) if ft else 0
-    read_mols = []
-    for label, (alns_by_chrom, by_read) in ctx["read_alns"].items():
-        read_mols += best_molecules(alns_by_chrom, chrom, tlen, end, ctx["seqs"], by_read, ctx["finder"], p, label, -inner)
     if ft:
         units, lo, hi = ft
-        supporting, continuing = frozen_tip_evidence(read_mols, inner, end, p, ctx["finder"].period)
+        supporting, kept = state["supporting"], state["kept"]
+        continuing = {m.name for m in kept}
+        aside = list(state["notes"])
+        where = locus_notes(ctx, kept)
+        cluster = outer_cluster(ctx, state)
+        if cluster and not state["unknown"]:
+            return outer_telomere(ctx, row, chrom, tlen, end, inner, cluster, kept, supporting, aside + where)
+        if state["unknown"]:
+            names = ",".join(f"{c}:{e}" for c, e in state["unknown"])
+            aside.append(f"outer_sequence_shared_with={names};owner_unknown;end_not_moved")
         germline, germline_note, _healed, _passing = germline_evidence(
             ctx, chrom, tlen, end, inner, [m for m in read_mols if m.name in supporting])
         telomere = "supported" if len(supporting) >= p["min_cap_molecules"] else "unsupported"
@@ -494,7 +722,7 @@ def end_evidence(ctx, chrom, end):
                           min(tlen, hi + (p["min_flank_bp"] if end == "5p" else 0)), "+")
         row.update(
             telomere=telomere, germline_end=germline_end, terminal_structure="linear", cap_reads=chrom, tract_repeats=units,
-            flank_anchor=f"{chrom}:{lo}-{hi};frozen_tip", notes=why,
+            flank_anchor=f"{chrom}:{lo}-{hi};frozen_tip", notes=";".join([why, *aside, *where]),
             patch_source=patch if telomere == "supported" and germline_end in ("supported", "depth_only") else ".", crossing_reads=len(continuing),
             tract_ended_reads=len(supporting),
         )
@@ -505,11 +733,10 @@ def end_evidence(ctx, chrom, end):
     qual_clusters = [c for c in clusters if any(m.repeats >= p["min_tract_repeats"] for m in c)]
     beyond = p["crossing_min_beyond_bp"]
 
-    def position(c):
-        return round(sum(m.cut for m in c) / len(c))
-
-    def cluster_note(c, extra=""):
-        return f"pos={position(c)};reads={len(c)}{extra}"
+    def continuing_past(site, kids=frozenset()):
+        """(names of reads that continue past site, notes on them and on the reads set aside)."""
+        kept, aside = sort_continuing(ctx, [m for m in read_mols if m.name not in kids and m.ext >= site + beyond], end)
+        return {m.name for m in kept}, aside + locus_notes(ctx, kept)
 
     telomere, germline_end = "absent", "undecided"
     patch_mol, patch_text, site, site_mols = None, ".", None, []
@@ -520,7 +747,7 @@ def end_evidence(ctx, chrom, end):
         kids = {m.name for m in K}
         kq = [m for m in K if m.repeats >= p["min_tract_repeats"]]
         telomere = "supported" if len(kq) >= p["min_cap_molecules"] else "unsupported"
-        beyond_K = {m.name for m in read_mols if m.name not in kids and m.ext >= site + beyond}
+        beyond_K, continuing_notes = continuing_past(site, kids)
         germline, germline_note, healed, passing = germline_evidence(ctx, chrom, tlen, end, site, kq)
         row["crossing_reads"], row["tract_ended_reads"] = passing, len(K)
         candidate = False
@@ -549,6 +776,7 @@ def end_evidence(ctx, chrom, end):
                 notes.append(f"tail_resembles_another_locus={shared}")
             patch_text = fmt_slice("read", patch_mol.name, *patch_mol.slice, patch_mol.aln.strand)
             row["terminal_structure"] = structure
+        notes += continuing_notes
     elif clusters:
         telomere = "unsupported"
         notes.append(f"tract_below_{p['min_tract_repeats']}_repeats")
@@ -574,13 +802,15 @@ def end_evidence(ctx, chrom, end):
             telomere = "unsupported"
             u = max(unitig_mols, key=lambda m: m.repeats)
             site = max(m.cut for m in unitig_mols)
-            if sum(m.ext >= site + beyond for m in read_mols) >= p["min_reads_beyond_somatic"]:
+            past, continuing_notes = continuing_past(site)
+            if len(past) >= p["min_reads_beyond_somatic"]:
                 germline_end = "contradicted"
                 notes.append("reads_continue_past_unitig_tract")
             else:
                 chosen = u
                 row["terminal_structure"] = "linear"
                 notes.append("unitig_only")
+            notes += continuing_notes
         if chosen:
             row["tract_repeats"] = chosen.repeats
             row["flank_anchor"] = anchor_text(chosen)
@@ -593,6 +823,36 @@ def end_evidence(ctx, chrom, end):
 
     row.update(telomere=telomere, germline_end=germline_end, patch_source=patch_text, notes=";".join(notes) or ".")
     return row, site, site_mols
+
+
+def outer_telomere(ctx, row, chrom, tlen, end, inner, K, continuing, supporting, extra_notes):
+    """end_evidence result for a telomere that reads reach beyond the input tract: the input telomere is then a break."""
+    p = ctx["policy"]
+    site, kids = max(m.cut for m in K), {m.name for m in K}
+    past = {m.name for m in continuing if m.name not in kids and m.ext >= site + p["crossing_min_beyond_bp"]}
+    germline, germline_note, _healed, _passing = germline_evidence(
+        ctx, chrom, tlen, end, site, K, input_break=(-inner, len(supporting)))
+    notes = ["outer_telomere", "input_telomere_is_break", f"beyond_input_telomere={cluster_position(K) - inner}",
+             f"reads_ending_at_input_telomere={len(supporting)}"]
+    if len(past) >= p["min_reads_beyond_somatic"]:
+        germline = "contradicted"
+        notes.append(f"{len(past)}_reads_continue_past_site")
+    else:
+        notes.append(germline_note)
+        if germline == "undecided":
+            notes.append("possible_somatic_break")
+    best = max(K, key=lambda m: (m.source != "ont", m.repeats, m.aln.alnlen))
+    folds = sum(1 for m in K if m.foldback)
+    if folds:
+        notes.append(f"foldback_reads={folds}")
+    row.update(
+        telomere="supported", germline_end=germline, outermost_site=cluster_note(K),
+        terminal_structure="inverted_dup" if folds else "linear", cap_reads=list_ids(kids, p["max_listed_reads"]),
+        tract_repeats=best.repeats, flank_anchor=anchor_text(best), notes=";".join(notes + extra_notes),
+        patch_source="." if germline == "contradicted" else fmt_slice("read", best.name, *best.slice, best.aln.strand),
+        crossing_reads=len(continuing), tract_ended_reads=len(K),
+    )
+    return row, inner, K
 
 
 # --- arm link -----------------------------------------------------------------------------------
@@ -783,10 +1043,16 @@ def resolves_with(row):
 
 def build_ledger(ctx, chroms):
     p, assembly = ctx["policy"], ctx["assembly"]
+    ctx["chroms"] = frozenset(chroms)
     ends, regions = [], {}
+    reads = {(chrom, end): end_reads(ctx, chrom, end) for chrom in chroms for end in ("5p", "3p")}
+    states = {
+        key: frozen_end(ctx, *key, mols, ft, inner) for key, (mols, ft, inner) in reads.items() if ft
+    }
+    assign_outer_sequence(ctx, states)
     for chrom in chroms:
         for end in ("5p", "3p"):
-            row, site, mols = end_evidence(ctx, chrom, end)
+            row, site, mols = end_evidence(ctx, chrom, end, *reads[chrom, end], states.get((chrom, end)))
             tlen = len(assembly[chrom])
             start = max(0, -site) if site is not None else 0
             core = core_start(ctx, chrom, tlen, end, start)

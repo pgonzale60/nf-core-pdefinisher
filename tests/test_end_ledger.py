@@ -553,3 +553,239 @@ def test_depth_window_stops_at_the_next_break(tmp_path):
         sc.read("I", "3p", "+", 0, 50 + i, arm_bp=9000)
     row = sc.run()[("I", "3p")]
     assert claims(row) == (S, D) and "break_inside=13000" in row["notes"]
+
+
+def outer_read(sc, ext, repeats=45, end="3p", strand="+", arm_bp=5000):
+    """A read that passes the input telomere and reaches `ext` bp of new sequence, then `repeats` motif units."""
+    return sc.read("I", end, strand, ext, repeats, arm_bp=arm_bp)
+
+
+def at_site(row, pos, reads):
+    """The random bases next to a tract can extend it by a few bp."""
+    got, n = row["outermost_site"].split(";")
+    return abs(int(got.removeprefix("pos=")) - pos) <= 6 and n == f"reads={reads}"
+
+
+def healed_at_input_tip(sc, n, end="3p"):
+    for i in range(n):
+        sc.read("I", end, "+-"[i % 2], 0, 0, arm_bp=5000)
+
+
+@pytest.mark.parametrize("end", ["3p", "5p"])
+def test_two_reads_reaching_one_outer_telomere_move_the_end(tmp_path, end):
+    sc = capped_tip(tmp_path, end)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3, end)
+    names = [outer_read(sc, 6000, end=end, strand=s) for s in "+-"]
+    row = sc.run()[("I", end)]
+    assert claims(row) == (S, D) and at_site(row, 6000, 2)
+    assert "input_telomere_is_break;beyond_input_telomere=" in row["notes"]
+    assert set(row["cap_reads"].split(",")) == set(names) and row["tract_ended_reads"] == "2"
+    kind, rec, span, strand = row["patch_source"].split(":")
+    lo, hi = map(int, span.split("-"))
+    piece = sc.reads[rec][lo:hi]
+    # verbatim slice: min_flank into the arm, the read-carried extension and its telomere
+    assert kind == "read" and rec in names and strand in "+-" and hi - lo == 1000 + 6000 + 45 * len(MOTIF)
+    assert MOTIF * 45 in piece or el.revcomp(MOTIF * 45) in piece
+
+
+def test_outer_telomere_past_a_well_read_input_break_is_the_germline_end(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 20)
+    for strand in "+-":
+        outer_read(sc, 6000, strand=strand)
+    assert claims(sc.run()[("I", "3p")]) == (S, S)
+
+
+def test_one_outer_read_does_not_move_the_end(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3)
+    outer_read(sc, 6000)
+    sc.read("I", "3p", "+", 4000, 0, arm_bp=5000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, "contradicted") and row["patch_source"] == "." and "outer_telomere" not in row["notes"]
+    assert row["flank_anchor"].endswith("frozen_tip")
+
+
+def test_outer_reads_disagreeing_on_the_site_do_not_move_the_end(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3)
+    outer_read(sc, 6000)
+    outer_read(sc, 9000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, "contradicted") and "outer_telomere" not in row["notes"] and row["patch_source"] == "."
+
+
+def test_unexplained_reads_past_the_outer_telomere_contradict_it(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    for strand in "+-":
+        outer_read(sc, 6000, strand=strand)
+        sc.read("I", "3p", strand, 9000, 0, arm_bp=5000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, "contradicted") and at_site(row, 6000, 2) and row["patch_source"] == "."
+
+
+def foldback_read(sc, i, back=3000, clip=3000, turn=0):
+    """[arm up to `turn` bp inside the tip][clip bp, of which the last `back` realign to the arm on the opposite strand]."""
+    name, seq, te = f"fold{i}", rnd(sc.rng, 5000 + clip), CHROM_LEN - turn
+    sc.reads[name] = seq
+    sc.add_paf(name, len(seq), 0, 5000, "+", "I", te - 5000, te, 60)
+    sc.add_paf(name, len(seq), 5000 + clip - back, 5000 + clip, "-", "I", te - back, te, 60)
+
+
+def test_symmetric_fold_back_reads_are_set_aside_even_when_they_turn_at_one_place(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3)
+    for i in range(3):  # both halves reach 5 kb inward of the turn, which is the assembly tip
+        foldback_read(sc, i, back=5000, clip=5000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, D) and row["crossing_reads"] == "0"
+    assert "foldback_reads_not_continuing=3" in row["notes"]
+
+
+def test_asymmetric_fold_back_reads_still_contradict(tmp_path):
+    """The two halves end 2 kb apart on the reference, so the read is not a mirror image about its turn."""
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3)
+    for i in range(3):
+        foldback_read(sc, i, back=3000, clip=3000, turn=400 * i)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, "contradicted") and row["crossing_reads"] == "3"
+    assert "foldback_reads_not_continuing" not in row["notes"]
+
+
+def reads_of_other_end(sc, n, home_bp, home_strand="+"):
+    """n reads with `home_bp` on the II 3' tip and, 8 kb further in the read, 5 kb on I, 6 kb inside I 5'.
+
+    From I they run out past the 5' tip, into the II part. Seen from II 3', the I part lies outward ("+") or inward ("-")
+    of the II alignment.
+    """
+    for i in range(n):
+        name, seq = f"ii{i}", rnd(sc.rng, home_bp + 8000 + 5000)
+        sc.reads[name] = seq
+        sc.add_paf(name, len(seq), 0, home_bp, home_strand, "II", CHROM_LEN - home_bp, CHROM_LEN, 60)
+        sc.add_paf(name, len(seq), home_bp + 8000, len(seq), "+", "I", 6000, 11000, 60)
+
+
+def other_end_scenario(tmp_path):
+    sc = Scenario(tmp_path, chroms=("I", "II"))
+    sc.assembly["I"] = el.revcomp(MOTIF * 500) + sc.assembly["I"][3000:]
+    sc.core_depth(20)
+    for _ in range(3):
+        sc.read("I", "5p", "+", 0, 0, arm_bp=14000)
+    return sc
+
+
+def test_reads_of_another_end_do_not_contradict_this_one(tmp_path):
+    sc = other_end_scenario(tmp_path)
+    reads_of_other_end(sc, 4, home_bp=8000)
+    row = sc.run(chroms="I;II")[("I", "5p")]
+    assert row["germline_end"] != "contradicted" and row["crossing_reads"] == "0"
+    assert "reads_of_other_end=II:3p(4)" in row["notes"]
+
+
+def test_outer_sequence_misplaced_on_another_tip_still_contradicts(tmp_path):
+    """The read's inner segment is here, so a longer alignment on another tip does not take it away."""
+    sc = other_end_scenario(tmp_path)
+    reads_of_other_end(sc, 4, home_bp=8000, home_strand="-")
+    row = sc.run(chroms="I;II")[("I", "5p")]
+    assert row["germline_end"] == "contradicted" and row["crossing_reads"] == "4"
+    assert "reads_of_other_end" not in row["notes"]
+
+
+def test_reads_mostly_anchored_here_still_contradict_and_report_where_they_align(tmp_path):
+    sc = Scenario(tmp_path, chroms=("I", "II"))
+    sc.assembly["I"] = el.revcomp(MOTIF * 500) + sc.assembly["I"][3000:]
+    sc.core_depth(20)
+    for i in range(3):
+        sc.read("I", "5p", "+", 0, 0, arm_bp=14000)
+    reads_of_other_end(sc, 4, home_bp=2000)  # shorter on II than on I
+    row = sc.run(chroms="I;II")[("I", "5p")]
+    assert row["germline_end"] == "contradicted" and row["crossing_reads"] == "4"
+    assert "continuing_reads_at=I:6000-11000(4);continuing_reads_also_at=II:198000-200000(4)" in row["notes"]
+
+
+def two_capped_tips(tmp_path):
+    sc = Scenario(tmp_path, chroms=("I", "II"))
+    for chrom in ("I", "II"):
+        sc.assembly[chrom] = sc.assembly[chrom][:-300] + MOTIF * 50
+        sc.core_depth(20, chrom=chrom)
+        for i in range(3):
+            sc.read(chrom, "3p", "+-"[i % 2], 0, 0, arm_bp=5000)
+    return sc
+
+
+def reads_into(sc, chrom, new, inward=0, n=2, tag=""):
+    """n reads anchored on `chrom` 3' up to `inward` bp inside the tip, running through `new` into telomere.
+
+    With inward=0 they run into `new` from the input telomere. Otherwise their anchor stops short of it, and the read reaches
+    the same distance past the tip in other sequence before `new`.
+    """
+    for i in range(n):
+        name = f"{chrom}{tag}{i}"
+        seq = rnd(sc.rng, 5000) + rnd(sc.rng, max(inward - 300, 0)) + new + MOTIF * 45
+        sc.reads[name] = seq
+        sc.add_paf(name, len(seq), 0, 5000, "+", chrom, CHROM_LEN - inward - 5000, CHROM_LEN - inward, 60)
+
+
+def test_shared_outer_sequence_goes_to_the_end_whose_reads_run_into_it(tmp_path):
+    sc = two_capped_tips(tmp_path)
+    new = rnd(sc.rng, 6000)
+    reads_into(sc, "I", new)
+    reads_into(sc, "II", new[-3000:], inward=5000)
+    rows = sc.run(chroms="I;II")
+    owner, other = rows[("I", "3p")], rows[("II", "3p")]
+    assert "outer_telomere" in owner["notes"] and owner["patch_source"].startswith("read:I")
+    assert "outer_telomere" not in other["notes"] and other["germline_end"] != "contradicted"
+    assert "reads_of_other_end=I:3p(2)" in other["notes"] and other["patch_source"].startswith(("frozen:II", "."))
+
+
+@pytest.mark.parametrize("inward", [0, 5000])
+def test_shared_outer_sequence_without_one_owner_moves_neither_end(tmp_path, inward):
+    """Both ends' reads run into it from their input telomere, or neither end's do."""
+    sc = two_capped_tips(tmp_path)
+    new = rnd(sc.rng, 6000)
+    reads_into(sc, "I", new, inward=inward)
+    reads_into(sc, "II", new, inward=inward)
+    rows = sc.run(chroms="I;II")
+    for chrom, partner in (("I", "II"), ("II", "I")):
+        row = rows[(chrom, "3p")]
+        assert claims(row) == (S, "contradicted") and row["patch_source"] == "." and "outer_telomere" not in row["notes"]
+        assert f"outer_sequence_shared_with={partner}:3p;owner_unknown;end_not_moved" in row["notes"]
+
+
+def test_ends_with_different_outer_sequence_both_move(tmp_path):
+    sc = two_capped_tips(tmp_path)
+    reads_into(sc, "I", rnd(sc.rng, 6000))
+    reads_into(sc, "II", rnd(sc.rng, 6000))
+    rows = sc.run(chroms="I;II")
+    for chrom in ("I", "II"):
+        row = rows[(chrom, "3p")]
+        assert "outer_telomere" in row["notes"] and row["patch_source"].startswith(f"read:{chrom}")
+
+
+def test_arm_link_of_a_moved_end_starts_at_the_input_telomere(tmp_path):
+    sc = capped_tip(tmp_path, repeats=500)  # 3 kb input telomere
+    tile(sc)
+    healed_at_input_tip(sc, 3)
+    for strand in "+-":
+        outer_read(sc, 6000, strand=strand, arm_bp=14000)
+    row = sc.run()[("I", "3p")]
+    assert "outer_telomere" in row["notes"]
+    weakest = int(row["notes"].split("link:weakest=")[1].split(";")[0])
+    assert weakest >= 3000 + 1000  # points are checked from min_flank_bp inside the input telomere
+
+
+def test_continuing_reads_report_each_locus_they_align_to(tmp_path):
+    sc = two_capped_tips(tmp_path)
+    for i in range(4):
+        at = 10000 if i % 2 else 90000
+        sc.read("I", "3p", "+", 9000, 0, arm_bp=5000, extra=[(12000, 14000, "+", "II", at, at + 2000, 60)])
+    row = sc.run(chroms="I;II")[("I", "3p")]
+    assert "continuing_reads_also_at=II:10000-12000(2),II:90000-92000(2)" in row["notes"]
