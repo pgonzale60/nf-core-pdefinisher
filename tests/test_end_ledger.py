@@ -553,3 +553,134 @@ def test_depth_window_stops_at_the_next_break(tmp_path):
         sc.read("I", "3p", "+", 0, 50 + i, arm_bp=9000)
     row = sc.run()[("I", "3p")]
     assert claims(row) == (S, D) and "break_inside=13000" in row["notes"]
+
+
+def outer_read(sc, ext, repeats=45, end="3p", strand="+", arm_bp=5000):
+    """A read that passes the input telomere and reaches `ext` bp of new sequence, then `repeats` motif units."""
+    return sc.read("I", end, strand, ext, repeats, arm_bp=arm_bp)
+
+
+def at_site(row, pos, reads):
+    """The random bases next to a tract can extend it by a few bp."""
+    got, n = row["outermost_site"].split(";")
+    return abs(int(got.removeprefix("pos=")) - pos) <= 6 and n == f"reads={reads}"
+
+
+def healed_at_input_tip(sc, n, end="3p"):
+    for i in range(n):
+        sc.read("I", end, "+-"[i % 2], 0, 0, arm_bp=5000)
+
+
+@pytest.mark.parametrize("end", ["3p", "5p"])
+def test_two_reads_reaching_one_outer_telomere_move_the_end(tmp_path, end):
+    sc = capped_tip(tmp_path, end)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3, end)
+    names = [outer_read(sc, 6000, end=end, strand=s) for s in "+-"]
+    row = sc.run()[("I", end)]
+    assert claims(row) == (S, D) and at_site(row, 6000, 2)
+    assert "input_telomere_is_break;beyond_input_telomere=" in row["notes"]
+    assert set(row["cap_reads"].split(",")) == set(names) and row["tract_ended_reads"] == "2"
+    kind, rec, span, strand = row["patch_source"].split(":")
+    lo, hi = map(int, span.split("-"))
+    piece = sc.reads[rec][lo:hi]
+    # verbatim slice: min_flank into the arm, the read-carried extension and its telomere
+    assert kind == "read" and rec in names and strand in "+-" and hi - lo == 1000 + 6000 + 45 * len(MOTIF)
+    assert MOTIF * 45 in piece or el.revcomp(MOTIF * 45) in piece
+
+
+def test_outer_telomere_past_a_well_read_input_break_is_the_germline_end(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 20)
+    for strand in "+-":
+        outer_read(sc, 6000, strand=strand)
+    assert claims(sc.run()[("I", "3p")]) == (S, S)
+
+
+def test_one_outer_read_does_not_move_the_end(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3)
+    outer_read(sc, 6000)
+    sc.read("I", "3p", "+", 4000, 0, arm_bp=5000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, "contradicted") and row["patch_source"] == "." and "outer_telomere" not in row["notes"]
+    assert row["flank_anchor"].endswith("frozen_tip")
+
+
+def test_outer_reads_disagreeing_on_the_site_do_not_move_the_end(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3)
+    outer_read(sc, 6000)
+    outer_read(sc, 9000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, "contradicted") and "outer_telomere" not in row["notes"] and row["patch_source"] == "."
+
+
+def test_unexplained_reads_past_the_outer_telomere_contradict_it(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    for strand in "+-":
+        outer_read(sc, 6000, strand=strand)
+        sc.read("I", "3p", strand, 9000, 0, arm_bp=5000)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, "contradicted") and at_site(row, 6000, 2) and row["patch_source"] == "."
+
+
+def foldback_read(sc, i, back=3000, clip=3000):
+    """[arm up to the tip][clip bp, of which the last `back` realign to the arm on the opposite strand]."""
+    name, seq = f"fold{i}", rnd(sc.rng, 5000 + clip)
+    sc.reads[name] = seq
+    sc.add_paf(name, len(seq), 0, 5000, "+", "I", CHROM_LEN - 5000, CHROM_LEN, 60)
+    sc.add_paf(name, len(seq), 5000 + clip - back, 5000 + clip, "-", "I", CHROM_LEN - back, CHROM_LEN, 60)
+
+
+@pytest.mark.parametrize("back, expected", [(3000, D), (600, "contradicted")])
+def test_fold_back_reads_are_not_continuing_reads(tmp_path, back, expected):
+    """A short inverted piece in a long clip leaves most of the clip unexplained."""
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3)
+    for i in range(3):
+        foldback_read(sc, i, back=back)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, expected)
+    assert ("foldback_reads_not_continuing=3" in row["notes"]) == (expected == D)
+
+
+def reads_of_other_end(sc, n, home_bp):
+    """n reads with `home_bp` uniquely on II 3' and, 8 kb further in the read, 3 kb on I, 6 kb inside I 5'.
+
+    From I they run out past the 5' tip, so II is on the outward side and the read is not excluded as entering from there.
+    """
+    for i in range(n):
+        name, seq = f"ii{i}", rnd(sc.rng, home_bp + 8000 + 3000)
+        sc.reads[name] = seq
+        sc.add_paf(name, len(seq), 0, home_bp, "+", "II", CHROM_LEN - home_bp, CHROM_LEN, 60)
+        sc.add_paf(name, len(seq), home_bp + 8000, len(seq), "+", "I", 6000, 9000, 60)
+
+
+def test_reads_of_another_end_do_not_contradict_this_one(tmp_path):
+    sc = Scenario(tmp_path, chroms=("I", "II"))
+    sc.assembly["I"] = el.revcomp(MOTIF * 500) + sc.assembly["I"][3000:]
+    sc.core_depth(20)
+    for i in range(3):
+        sc.read("I", "5p", "+", 0, 0, arm_bp=14000)
+    reads_of_other_end(sc, 4, home_bp=5000)
+    row = sc.run(chroms="I;II")[("I", "5p")]
+    assert row["germline_end"] != "contradicted" and row["crossing_reads"] == "0"
+    assert "reads_of_other_end=II:3p(4)" in row["notes"]
+
+
+def test_reads_mostly_anchored_here_still_contradict_and_report_where_they_align(tmp_path):
+    sc = Scenario(tmp_path, chroms=("I", "II"))
+    sc.assembly["I"] = el.revcomp(MOTIF * 500) + sc.assembly["I"][3000:]
+    sc.core_depth(20)
+    for i in range(3):
+        sc.read("I", "5p", "+", 0, 0, arm_bp=14000)
+    reads_of_other_end(sc, 4, home_bp=2000)  # shorter on II than on I
+    row = sc.run(chroms="I;II")[("I", "5p")]
+    assert row["germline_end"] == "contradicted" and row["crossing_reads"] == "4"
+    assert "continuing_reads_at=I:6000-9000(4);continuing_reads_also_at=II:198000-200000(4)" in row["notes"]

@@ -19,4 +19,11 @@ The workflow publishes evidence under `--outdir`. It never writes a FASTA or AGP
 | `arm_link`      | `linked`, `blocked`, `conflicting`, `too_few`          | Do reads with unique sequence on both sides connect the tip to the core of this chromosome? `blocked` means a repeat longer than the reads.                                                                                                                                                                                     |
 | `resolves_with` | list                                                   | Data that would settle what is still open: `longer_reads`, `more_coverage`, `germline_enriched_reads`, `hi_c`.                                                                                                                                                                                                                  |
 
+Reads that continue past a site are sorted before they count against it:
+
+- **Fold-back reads** (no telomere, clip realigning to the same place on the opposite strand) are artefacts and are not counted: `foldback_reads_not_continuing`.
+- **Reads of another end** (a longer, uniquely anchored alignment reaching another chromosome end) are not counted: `reads_of_other_end`.
+- **Outer telomere**: if the input tip ends in telomere and at least two of the remaining reads reach a second telomere at one site further out, the row describes that site (`outermost_site`, `patch_source`), and `notes` says `input_telomere_is_break` with the distance in `beyond_input_telomere`.
+- All other continuing reads still give `contradicted`; `continuing_reads_at` and `continuing_reads_also_at` in `notes` show where they align.
+
 An end is settled only when the first three are `supported`, `supported` and `linked`. Any other value means the reads do not show it, not that it is false; only `contradicted` and `conflicting` rest on evidence against. `patch_source` names the one read, unitig or input slice that carries the telomere, as `<read|unitig|frozen>:<record_id>:<start>-<end>:<+|->`. The remaining columns give the evidence and `notes` the reasons.
