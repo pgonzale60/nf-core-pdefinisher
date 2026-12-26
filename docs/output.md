@@ -21,8 +21,8 @@ The workflow publishes evidence under `--outdir`. It never writes a FASTA or AGP
 
 Reads that continue past a site are sorted before they count against it:
 
-- **Fold-back reads** (no telomere, clip realigning to the same place on the opposite strand) are artefacts and are not counted: `foldback_reads_not_continuing`.
-- **Reads of another end** (a longer, uniquely anchored alignment reaching another chromosome end) are not counted: `reads_of_other_end`.
+- **Fold-back reads** (no telomere, clip realigning to the same place on the opposite strand) that turn at scattered positions are library artefacts and are not counted: `foldback_reads_not_continuing`. Reads that turn at the same position still count, as a real inverted repeat would make them: `foldback_reads_sharing_a_turn`.
+- **Reads of another end** (a longer, uniquely anchored alignment reaching another chromosome end, with the segment here on its outward side) are not counted: `reads_of_other_end`.
 - **Outer telomere**: if the input tip ends in telomere and at least two of the remaining reads reach a second telomere at one site further out, the row describes that site (`outermost_site`, `patch_source`), and `notes` says `input_telomere_is_break` with the distance in `beyond_input_telomere`.
 - All other continuing reads still give `contradicted`; `continuing_reads_at` and `continuing_reads_also_at` in `notes` show where they align.
 

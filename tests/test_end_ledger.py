@@ -629,49 +629,75 @@ def test_unexplained_reads_past_the_outer_telomere_contradict_it(tmp_path):
     assert claims(row) == (S, "contradicted") and at_site(row, 6000, 2) and row["patch_source"] == "."
 
 
-def foldback_read(sc, i, back=3000, clip=3000):
-    """[arm up to the tip][clip bp, of which the last `back` realign to the arm on the opposite strand]."""
-    name, seq = f"fold{i}", rnd(sc.rng, 5000 + clip)
+def foldback_read(sc, i, back=3000, clip=3000, turn=0):
+    """[arm up to `turn` bp inside the tip][clip bp, of which the last `back` realign to the arm on the opposite strand]."""
+    name, seq, te = f"fold{i}", rnd(sc.rng, 5000 + clip), CHROM_LEN - turn
     sc.reads[name] = seq
-    sc.add_paf(name, len(seq), 0, 5000, "+", "I", CHROM_LEN - 5000, CHROM_LEN, 60)
-    sc.add_paf(name, len(seq), 5000 + clip - back, 5000 + clip, "-", "I", CHROM_LEN - back, CHROM_LEN, 60)
+    sc.add_paf(name, len(seq), 0, 5000, "+", "I", te - 5000, te, 60)
+    sc.add_paf(name, len(seq), 5000 + clip - back, 5000 + clip, "-", "I", te - back, te, 60)
 
 
 @pytest.mark.parametrize("back, expected", [(3000, D), (600, "contradicted")])
-def test_fold_back_reads_are_not_continuing_reads(tmp_path, back, expected):
+def test_scattered_fold_back_reads_are_not_continuing_reads(tmp_path, back, expected):
     """A short inverted piece in a long clip leaves most of the clip unexplained."""
     sc = capped_tip(tmp_path)
     sc.core_depth(20)
     healed_at_input_tip(sc, 3)
     for i in range(3):
-        foldback_read(sc, i, back=back)
+        foldback_read(sc, i, back=back, turn=400 * i)
     row = sc.run()[("I", "3p")]
     assert claims(row) == (S, expected)
     assert ("foldback_reads_not_continuing=3" in row["notes"]) == (expected == D)
 
 
-def reads_of_other_end(sc, n, home_bp):
-    """n reads with `home_bp` uniquely on II 3' and, 8 kb further in the read, 3 kb on I, 6 kb inside I 5'.
+def test_fold_back_reads_turning_at_one_point_still_contradict(tmp_path):
+    sc = capped_tip(tmp_path)
+    sc.core_depth(20)
+    healed_at_input_tip(sc, 3)
+    for i, turn in enumerate((0, 60, 900)):
+        foldback_read(sc, i, turn=turn)
+    row = sc.run()[("I", "3p")]
+    assert claims(row) == (S, "contradicted") and row["crossing_reads"] == "2"
+    assert "foldback_reads_not_continuing=1;foldback_reads_sharing_a_turn=2" in row["notes"]
 
-    From I they run out past the 5' tip, so II is on the outward side and the read is not excluded as entering from there.
+
+def reads_of_other_end(sc, n, home_bp, home_strand="+"):
+    """n reads with `home_bp` on the II 3' tip and, 8 kb further in the read, 5 kb on I, 6 kb inside I 5'.
+
+    From I they run out past the 5' tip, into the II part. Seen from II 3', the I part lies outward ("+") or inward ("-")
+    of the II alignment.
     """
     for i in range(n):
-        name, seq = f"ii{i}", rnd(sc.rng, home_bp + 8000 + 3000)
+        name, seq = f"ii{i}", rnd(sc.rng, home_bp + 8000 + 5000)
         sc.reads[name] = seq
-        sc.add_paf(name, len(seq), 0, home_bp, "+", "II", CHROM_LEN - home_bp, CHROM_LEN, 60)
-        sc.add_paf(name, len(seq), home_bp + 8000, len(seq), "+", "I", 6000, 9000, 60)
+        sc.add_paf(name, len(seq), 0, home_bp, home_strand, "II", CHROM_LEN - home_bp, CHROM_LEN, 60)
+        sc.add_paf(name, len(seq), home_bp + 8000, len(seq), "+", "I", 6000, 11000, 60)
 
 
-def test_reads_of_another_end_do_not_contradict_this_one(tmp_path):
+def other_end_scenario(tmp_path):
     sc = Scenario(tmp_path, chroms=("I", "II"))
     sc.assembly["I"] = el.revcomp(MOTIF * 500) + sc.assembly["I"][3000:]
     sc.core_depth(20)
-    for i in range(3):
+    for _ in range(3):
         sc.read("I", "5p", "+", 0, 0, arm_bp=14000)
-    reads_of_other_end(sc, 4, home_bp=5000)
+    return sc
+
+
+def test_reads_of_another_end_do_not_contradict_this_one(tmp_path):
+    sc = other_end_scenario(tmp_path)
+    reads_of_other_end(sc, 4, home_bp=8000)
     row = sc.run(chroms="I;II")[("I", "5p")]
     assert row["germline_end"] != "contradicted" and row["crossing_reads"] == "0"
     assert "reads_of_other_end=II:3p(4)" in row["notes"]
+
+
+def test_outer_sequence_misplaced_on_another_tip_still_contradicts(tmp_path):
+    """The read's inner segment is here, so a longer alignment on another tip does not take it away."""
+    sc = other_end_scenario(tmp_path)
+    reads_of_other_end(sc, 4, home_bp=8000, home_strand="-")
+    row = sc.run(chroms="I;II")[("I", "5p")]
+    assert row["germline_end"] == "contradicted" and row["crossing_reads"] == "4"
+    assert "reads_of_other_end" not in row["notes"]
 
 
 def test_reads_mostly_anchored_here_still_contradict_and_report_where_they_align(tmp_path):
@@ -683,4 +709,4 @@ def test_reads_mostly_anchored_here_still_contradict_and_report_where_they_align
     reads_of_other_end(sc, 4, home_bp=2000)  # shorter on II than on I
     row = sc.run(chroms="I;II")[("I", "5p")]
     assert row["germline_end"] == "contradicted" and row["crossing_reads"] == "4"
-    assert "continuing_reads_at=I:6000-9000(4);continuing_reads_also_at=II:198000-200000(4)" in row["notes"]
+    assert "continuing_reads_at=I:6000-11000(4);continuing_reads_also_at=II:198000-200000(4)" in row["notes"]

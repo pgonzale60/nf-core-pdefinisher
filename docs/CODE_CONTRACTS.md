@@ -105,59 +105,59 @@
 
 | Symbol | Kind | Lines | Signature | Summary |
 | :--- | :--- | :--- | :--- | :--- |
-| `revcomp` | `function` | `L63-L64` | `def revcomp(seq)` | — |
-| `opener` | `function` | `L67-L68` | `def opener(path, mode='rt')` | — |
-| `read_sequences` | `function` | `L71-L96` | `def read_sequences(path)` | FASTA or FASTQ (optionally gzipped) -> {name: upper-case sequence}. |
-| `one_mismatch_kmers` | `function` | `L101-L110` | `def one_mismatch_kmers(motif)` | — |
-| `TractFinder` | `class` | `L113-L161` | `class TractFinder` | — |
-| `TractFinder.__init__` | `method` | `L114-L122` | `def TractFinder.__init__(self, motif, policy)` | — |
-| `TractFinder.terminal_tract` | `method` | `L124-L139` | `def TractFinder.terminal_tract(self, seg)` | (start, end, repeats, longest exact run) of the tract that ends seg, or None. |
-| `TractFinder.runs` | `method` | `L141-L161` | `def TractFinder.runs(self, seg)` | [(start, end, repeats)] of canonical (<=1 mismatch per unit) tracts in seg, merged across short gaps. |
-| `Aln` | `class` | `L166-L172` | `class Aln` | — |
-| `Aln.__init__` | `method` | `L169-L172` | `def Aln.__init__(self, f, label)` | — |
-| `parse_paf` | `function` | `L175-L190` | `def parse_paf(path, label, lengths)` | Primary-type records only (tp:A:S/I skipped). Appends qlen to `lengths` for the length distribution. |
-| `outward_dir` | `function` | `L195-L197` | `def outward_dir(aln, end)` | +1 if the outward direction runs along increasing read coordinates. |
-| `tip_distance` | `function` | `L200-L202` | `def tip_distance(aln, end)` | Outward end of the alignment relative to the chromosome tip (<=0 inside, >0 beyond). |
-| `Molecule` | `class` | `L205-L211` | `class Molecule` | One record's evidence at one end: where its non-telomeric extension stops and any tract after it. |
-| `Molecule.anchored` | `method` | `L210-L211` | `def Molecule.anchored(self, policy)` | — |
-| `enters_from_elsewhere` | `function` | `L214-L228` | `def enters_from_elsewhere(aln, end, records_by_read, policy)` | True if the read's sequence inward of this anchor is uniquely placed outside this chromosome arm. |
-| `covered` | `function` | `L231-L237` | `def covered(spans)` | Total length of the union of [lo, hi) spans. |
-| `analyse_record` | `function` | `L240-L303` | `def analyse_record(aln, end, seq, records_by_read, finder, policy, source)` | Evaluate one anchor record at `end` as a Molecule. |
-| `tip_records` | `function` | `L306-L309` | `def tip_records(alns_by_chrom, chrom, tlen, end, win)` | — |
-| `best_molecules` | `function` | `L312-L330` | `def best_molecules(alns_by_chrom, chrom, tlen, end, seqs, records_by_read, finder, policy, source, tip_tract_bp=0)` | One Molecule per read: foldback anchor preferred, else the outermost anchored record. |
-| `cluster_by_cut` | `function` | `L333-L340` | `def cluster_by_cut(mols, window)` | — |
-| `depth_bins` | `function` | `L343-L349` | `def depth_bins(alns, tlen, bin_bp)` | Mean depth per bin over the chromosome. Every MAPQ counts, so a repeat is not mistaken for low depth. |
-| `median` | `function` | `L352-L355` | `def median(xs)` | — |
-| `healed_sites` | `function` | `L358-L379` | `def healed_sites(ctx, chrom, tlen, end)` | [(distance from the tip, reads)] of the sites on this arm where >= somatic_cluster_min_reads reads turn into telomere. |
-| `germline_evidence` | `function` | `L382-L419` | `def germline_evidence(ctx, chrom, tlen, end, site, telomere_mols, input_break=None)` | (supported \| depth_only \| undecided, note, reads healed at the nearest break inside the site, molecules through it). |
-| `fmt_slice` | `function` | `L422-L423` | `def fmt_slice(kind, rec, lo, hi, strand)` | — |
-| `frozen_tip` | `function` | `L428-L443` | `def frozen_tip(seq, end, finder, policy)` | Terminal tract on the frozen chromosome end: (repeats, start, end) in chromosome coords, or None. |
-| `blank_row` | `function` | `L446-L452` | `def blank_row(sample, chrom, end, commands)` | — |
-| `anchor_text` | `function` | `L455-L458` | `def anchor_text(m)` | — |
-| `list_ids` | `function` | `L461-L465` | `def list_ids(ids, limit)` | — |
-| `frozen_tip_evidence` | `function` | `L468-L487` | `def frozen_tip_evidence(mols, inner, end, policy, period)` | (supporting, continuing) read names for a tract that starts at outward position `inner` of the frozen tip. |
-| `cluster_position` | `function` | `L490-L491` | `def cluster_position(c)` | — |
-| `cluster_note` | `function` | `L494-L495` | `def cluster_note(c)` | — |
-| `other_end` | `function` | `L498-L511` | `def other_end(ctx, mol, end)` | 'chrom:end' of another chromosome end this read belongs to, or None. |
-| `sort_continuing` | `function` | `L514-L527` | `def sort_continuing(ctx, mols, end)` | (molecules that do continue along this end, notes naming the ones set aside). |
-| `locus_notes` | `function` | `L530-L547` | `def locus_notes(ctx, mols)` | Where continuing reads align: their anchors at this end, and their other uniquely anchored alignments. |
-| `end_evidence` | `function` | `L550-L690` | `def end_evidence(ctx, chrom, end)` | (ledger row without arm_link, site in outward coordinates or None, telomere molecules at the site). |
-| `outer_telomere` | `function` | `L693-L720` | `def outer_telomere(ctx, row, chrom, tlen, end, inner, K, continuing, supporting, extra_notes)` | end_evidence result for a telomere that reads reach beyond the input tract: the input telomere is then a break. |
-| `core_start` | `function` | `L725-L752` | `def core_start(ctx, chrom, tlen, end, start)` | Distance from the tip at which uniquely mapped depth first reaches that of the chromosome core, or None. |
-| `unique_masks` | `function` | `L755-L780` | `def unique_masks(assembly, regions, k)` | {key: Mask} of positions whose k-mer occurs once in the assembly. regions {key: (chrom, lo, hi, end)}, tip-first frame. |
-| `Mask` | `class` | `L783-L808` | `class Mask` | Cumulative count of unique positions, measured inward from the tip. |
-| `Mask.__init__` | `method` | `L786-L789` | `def Mask.__init__(self, flags)` | — |
-| `Mask.count` | `method` | `L791-L793` | `def Mask.count(self, lo, hi)` | — |
-| `Mask.repeat_at` | `method` | `L795-L808` | `def Mask.repeat_at(self, x, length, window=500)` | Length of the stretch without unique windows (>= 50% unique positions) that holds x. |
-| `arm_chains` | `function` | `L811-L831` | `def arm_chains(alns, tlen, end, limit, policy)` | Per read and strand, collinear alignments merged: [d0, d1, clip_tip, clip_arm, aln] with d = distance from the tip. |
-| `telomeric_clip` | `function` | `L834-L843` | `def telomeric_clip(ctx, aln, clip, tip_side, end)` | True if the read turns into telomere right where this alignment stops: a healed break, not another path. |
-| `arm_link` | `function` | `L846-L893` | `def arm_link(ctx, chrom, end, start, stop, mask, site_mols)` | (status, note) for the path from `start` (site or tip) to `stop` (inside the core), both distances from the tip. |
-| `resolves_with` | `function` | `L896-L906` | `def resolves_with(row)` | — |
-| `build_ledger` | `function` | `L909-L936` | `def build_ledger(ctx, chroms)` | — |
-| `index_alns` | `function` | `L939-L944` | `def index_alns(records)` | — |
-| `build_context` | `function` | `L947-L971` | `def build_context(args)` | — |
-| `chromosome_list` | `function` | `L974-L979` | `def chromosome_list(arg, assembly)` | — |
-| `main` | `function` | `L982-L1003` | `def main(argv=None)` | — |
+| `revcomp` | `function` | `L65-L66` | `def revcomp(seq)` | — |
+| `opener` | `function` | `L69-L70` | `def opener(path, mode='rt')` | — |
+| `read_sequences` | `function` | `L73-L98` | `def read_sequences(path)` | FASTA or FASTQ (optionally gzipped) -> {name: upper-case sequence}. |
+| `one_mismatch_kmers` | `function` | `L103-L112` | `def one_mismatch_kmers(motif)` | — |
+| `TractFinder` | `class` | `L115-L163` | `class TractFinder` | — |
+| `TractFinder.__init__` | `method` | `L116-L124` | `def TractFinder.__init__(self, motif, policy)` | — |
+| `TractFinder.terminal_tract` | `method` | `L126-L141` | `def TractFinder.terminal_tract(self, seg)` | (start, end, repeats, longest exact run) of the tract that ends seg, or None. |
+| `TractFinder.runs` | `method` | `L143-L163` | `def TractFinder.runs(self, seg)` | [(start, end, repeats)] of canonical (<=1 mismatch per unit) tracts in seg, merged across short gaps. |
+| `Aln` | `class` | `L168-L174` | `class Aln` | — |
+| `Aln.__init__` | `method` | `L171-L174` | `def Aln.__init__(self, f, label)` | — |
+| `parse_paf` | `function` | `L177-L192` | `def parse_paf(path, label, lengths)` | Primary-type records only (tp:A:S/I skipped). Appends qlen to `lengths` for the length distribution. |
+| `outward_dir` | `function` | `L197-L199` | `def outward_dir(aln, end)` | +1 if the outward direction runs along increasing read coordinates. |
+| `tip_distance` | `function` | `L202-L204` | `def tip_distance(aln, end)` | Outward end of the alignment relative to the chromosome tip (<=0 inside, >0 beyond). |
+| `Molecule` | `class` | `L207-L213` | `class Molecule` | One record's evidence at one end: where its non-telomeric extension stops and any tract after it. |
+| `Molecule.anchored` | `method` | `L212-L213` | `def Molecule.anchored(self, policy)` | — |
+| `enters_from_elsewhere` | `function` | `L216-L230` | `def enters_from_elsewhere(aln, end, records_by_read, policy)` | True if the read's sequence inward of this anchor is uniquely placed outside this chromosome arm. |
+| `covered` | `function` | `L233-L239` | `def covered(spans)` | Total length of the union of [lo, hi) spans. |
+| `analyse_record` | `function` | `L242-L305` | `def analyse_record(aln, end, seq, records_by_read, finder, policy, source)` | Evaluate one anchor record at `end` as a Molecule. |
+| `tip_records` | `function` | `L308-L311` | `def tip_records(alns_by_chrom, chrom, tlen, end, win)` | — |
+| `best_molecules` | `function` | `L314-L332` | `def best_molecules(alns_by_chrom, chrom, tlen, end, seqs, records_by_read, finder, policy, source, tip_tract_bp=0)` | One Molecule per read: foldback anchor preferred, else the outermost anchored record. |
+| `cluster_by_cut` | `function` | `L335-L342` | `def cluster_by_cut(mols, window)` | — |
+| `depth_bins` | `function` | `L345-L351` | `def depth_bins(alns, tlen, bin_bp)` | Mean depth per bin over the chromosome. Every MAPQ counts, so a repeat is not mistaken for low depth. |
+| `median` | `function` | `L354-L357` | `def median(xs)` | — |
+| `healed_sites` | `function` | `L360-L381` | `def healed_sites(ctx, chrom, tlen, end)` | [(distance from the tip, reads)] of the sites on this arm where >= somatic_cluster_min_reads reads turn into telomere. |
+| `germline_evidence` | `function` | `L384-L421` | `def germline_evidence(ctx, chrom, tlen, end, site, telomere_mols, input_break=None)` | (supported \| depth_only \| undecided, note, reads healed at the nearest break inside the site, molecules through it). |
+| `fmt_slice` | `function` | `L424-L425` | `def fmt_slice(kind, rec, lo, hi, strand)` | — |
+| `frozen_tip` | `function` | `L430-L445` | `def frozen_tip(seq, end, finder, policy)` | Terminal tract on the frozen chromosome end: (repeats, start, end) in chromosome coords, or None. |
+| `blank_row` | `function` | `L448-L454` | `def blank_row(sample, chrom, end, commands)` | — |
+| `anchor_text` | `function` | `L457-L460` | `def anchor_text(m)` | — |
+| `list_ids` | `function` | `L463-L467` | `def list_ids(ids, limit)` | — |
+| `frozen_tip_evidence` | `function` | `L470-L489` | `def frozen_tip_evidence(mols, inner, end, policy, period)` | (supporting, continuing) read names for a tract that starts at outward position `inner` of the frozen tip. |
+| `cluster_position` | `function` | `L492-L493` | `def cluster_position(c)` | — |
+| `cluster_note` | `function` | `L496-L497` | `def cluster_note(c)` | — |
+| `other_end` | `function` | `L500-L517` | `def other_end(ctx, mol, end)` | 'chrom:end' of another chromosome end this read belongs to, or None. |
+| `sort_continuing` | `function` | `L520-L543` | `def sort_continuing(ctx, mols, end)` | (molecules that do continue along this end, notes on the fold-back reads and the ones set aside). |
+| `locus_notes` | `function` | `L546-L563` | `def locus_notes(ctx, mols)` | Where continuing reads align: their anchors at this end, and their other uniquely anchored alignments. |
+| `end_evidence` | `function` | `L566-L706` | `def end_evidence(ctx, chrom, end)` | (ledger row without arm_link, site in outward coordinates or None, telomere molecules at the site). |
+| `outer_telomere` | `function` | `L709-L736` | `def outer_telomere(ctx, row, chrom, tlen, end, inner, K, continuing, supporting, extra_notes)` | end_evidence result for a telomere that reads reach beyond the input tract: the input telomere is then a break. |
+| `core_start` | `function` | `L741-L768` | `def core_start(ctx, chrom, tlen, end, start)` | Distance from the tip at which uniquely mapped depth first reaches that of the chromosome core, or None. |
+| `unique_masks` | `function` | `L771-L796` | `def unique_masks(assembly, regions, k)` | {key: Mask} of positions whose k-mer occurs once in the assembly. regions {key: (chrom, lo, hi, end)}, tip-first frame. |
+| `Mask` | `class` | `L799-L824` | `class Mask` | Cumulative count of unique positions, measured inward from the tip. |
+| `Mask.__init__` | `method` | `L802-L805` | `def Mask.__init__(self, flags)` | — |
+| `Mask.count` | `method` | `L807-L809` | `def Mask.count(self, lo, hi)` | — |
+| `Mask.repeat_at` | `method` | `L811-L824` | `def Mask.repeat_at(self, x, length, window=500)` | Length of the stretch without unique windows (>= 50% unique positions) that holds x. |
+| `arm_chains` | `function` | `L827-L847` | `def arm_chains(alns, tlen, end, limit, policy)` | Per read and strand, collinear alignments merged: [d0, d1, clip_tip, clip_arm, aln] with d = distance from the tip. |
+| `telomeric_clip` | `function` | `L850-L859` | `def telomeric_clip(ctx, aln, clip, tip_side, end)` | True if the read turns into telomere right where this alignment stops: a healed break, not another path. |
+| `arm_link` | `function` | `L862-L909` | `def arm_link(ctx, chrom, end, start, stop, mask, site_mols)` | (status, note) for the path from `start` (site or tip) to `stop` (inside the core), both distances from the tip. |
+| `resolves_with` | `function` | `L912-L922` | `def resolves_with(row)` | — |
+| `build_ledger` | `function` | `L925-L952` | `def build_ledger(ctx, chroms)` | — |
+| `index_alns` | `function` | `L955-L960` | `def index_alns(records)` | — |
+| `build_context` | `function` | `L963-L987` | `def build_context(args)` | — |
+| `chromosome_list` | `function` | `L990-L995` | `def chromosome_list(arg, assembly)` | — |
+| `main` | `function` | `L998-L1019` | `def main(argv=None)` | — |
 
 ### `modules/local/identifyputativegrs/resources/usr/bin/pde_identify_grs.py`
 

@@ -28,8 +28,10 @@ arm_link      Do reads tie the tip to the core of this chromosome? At every link
 resolves_with names the data that would settle the answers that are not positive.
 
 Reads that continue past a site are sorted before they count against it. A read without telomere whose outward clip realigns
-to the same place on the opposite strand (foldback_min_clip_fraction of the clip) is a fold-back artefact. A read with a
-longer uniquely anchored alignment reaching another chromosome end belongs to that end. Neither is a continuing read. When the
+to the same place on the opposite strand (foldback_min_clip_fraction of the clip) is a fold-back artefact, unless
+>= min_reads_beyond_somatic such reads turn within cluster_window_bp of each other, as at a real inverted repeat. A read with a
+longer uniquely anchored alignment reaching another chromosome end, whose segment here lies outward of that alignment, belongs
+to that end. Neither artefacts nor reads of another end are continuing reads. When the
 input tip ends in telomere and >= min_cap_molecules of the remaining reads end in telomere at one site further out, that site
 is reported as the end and the input telomere is a break. notes gives where the remaining continuing reads align.
 
@@ -498,7 +500,8 @@ def cluster_note(c):
 def other_end(ctx, mol, end):
     """'chrom:end' of another chromosome end this read belongs to, or None.
 
-    The read has a uniquely anchored alignment there that is longer than its anchor here.
+    The read has a uniquely anchored alignment there that is longer than its anchor here, and the segment here lies
+    outward of it: that end then holds the read's innermost unique segment.
     """
     p, aln = ctx["policy"], mol.aln
     homes = []
@@ -506,22 +509,35 @@ def other_end(ctx, mol, end):
         if o.mapq < p["min_mapq"] or o.alnlen <= aln.alnlen or o.t not in ctx["chroms"]:
             continue
         for tip, at_tip in (("5p", o.ts <= p["tip_window_bp"]), ("3p", o.te >= o.tlen - p["tip_window_bp"])):
-            if at_tip and (o.t, tip) != (aln.t, end):
+            if not at_tip or (o.t, tip) == (aln.t, end):
+                continue
+            overlap = o.qe - aln.qs if outward_dir(o, tip) == 1 else aln.qe - o.qs
+            if overlap < p["intervening_min_bp"]:
                 homes.append((o.alnlen, f"{o.t}:{tip}"))
     return max(homes)[1] if homes else None
 
 
 def sort_continuing(ctx, mols, end):
-    """(molecules that do continue along this end, notes naming the ones set aside)."""
+    """(molecules that do continue along this end, notes on the fold-back reads and the ones set aside)."""
+    p = ctx["policy"]
+    turns = sorted((tip_distance(m.aln, end), m.name) for m in mols if m.folds_back and not m.repeats)
+    shared, lo = set(), 0
+    for hi, (at, _name) in enumerate(turns):
+        while at - turns[lo][0] > p["cluster_window_bp"]:
+            lo += 1
+        if hi - lo + 1 >= p["min_reads_beyond_somatic"]:
+            shared.update(name for _at, name in turns[lo : hi + 1])
     kept, folds, away = [], 0, Counter()
     for m in mols:
-        if m.folds_back and not m.repeats:
+        if m.folds_back and not m.repeats and m.name not in shared:
             folds += 1
         elif home := other_end(ctx, m, end):
             away[home] += 1
         else:
             kept.append(m)
     notes = [f"foldback_reads_not_continuing={folds}"] if folds else []
+    if shared:
+        notes.append(f"foldback_reads_sharing_a_turn={len(shared)}")
     if away:
         notes.append("reads_of_other_end=" + ",".join(f"{k}({n})" for k, n in sorted(away.items())))
     return kept, notes
